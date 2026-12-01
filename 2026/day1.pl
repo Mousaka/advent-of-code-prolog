@@ -1,6 +1,3 @@
-:- use_module(library(pio)).
-:- use_module(library(dcgs)).
-:- use_module(library(charsio)).
 :- use_module(library(pairs)).
 :- use_module('../utils.pl').
 
