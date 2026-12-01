@@ -19,7 +19,7 @@ count_loop([X|Xs], [C-X|Cs]):-
     count_loop(Rest, Cs).
 
 
-solve(Ns, Res) :-
+solveA_(Ns, Res) :-
     mergesort(Ns,Sorted),
     count_loop(Sorted,Cs),
     keysort(Cs,SCs),
@@ -30,4 +30,17 @@ solve(Ns, Res) :-
 
 solveA(S) :-
     phrase_from_file(numbers(Ns), 'i1.txt'),
-    solve(Ns,S).
+    solveA_(Ns,S).
+
+%% B
+
+solveB_(Ns, Res) :-
+    mergesort(Ns,Sorted),
+    count_loop(Sorted,Cs),
+    keysort(Cs,SCs),
+    pairs_values(SCs, [A,B,C|_]),
+    Res #= A * B * C.
+
+solveB(S) :-
+    phrase_from_file(numbers(Ns), 'i1.txt'),
+    solveB_(Ns,S).
