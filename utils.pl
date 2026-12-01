@@ -24,12 +24,13 @@ Provides some utility functions useful for the solutions.
 :- use_module(library(clpz)).
 :- use_module(library(pio)).
 
-:- meta_predicate filter(1, ?, ?).
-:- meta_predicate forlist(?, 2, ?).
-:- meta_predicate seqof(1, ?).
-:- meta_predicate foldl1(3, ?, ?).
-:- meta_predicate seqDelimited(?, 1, ?).
-:- meta_predicate map_assoc_with_key(2, ?).
+:- meta_predicate(filter(1, ?, ?)).
+:- meta_predicate(forlist(?, 2, ?)).
+:- meta_predicate(seqof(1, ?)).
+:- meta_predicate(foldl1(3, ?, ?)).
+:- meta_predicate(seqDelimited(?, 1, ?)).
+:- meta_predicate(map_assoc_with_key(2, ?)).
+:- meta_predicate(rows(3, ?, ?, ?)).
 
 ok(X) :- format("~q \33\[32mOK\33\[0m~n", [X]).
 ko(X, Y) :- format("~q \33\[31mFAIL (/= ~q)\33\[0m~n", [X, Y]).
@@ -191,12 +192,34 @@ halving(>, L, Ls0, Ls) :-
 
 % If your Prolog library provides merge/3, you can remove this definition.
 
-merge([], Ys, Ys) :- !.
-merge(Xs, [], Xs) :- !.
-merge([X|Xs], [Y|Ys], Ms) :-
+% merge([], Ys, Ys).
+% % merge([], Ys, Ys) :- !.
+% % merge(Xs, [], Xs) :- !.
+% merge([X|Xs], [], [X|Xs]).
+% merge([X|Xs], [Y|Ys], Ms) :-
+%         (   X @< Y ->
+%             Ms = [X|Rs],
+%             merge(Xs, [Y|Ys], Rs)
+%         ;   Ms = [Y|Rs],
+%             merge([X|Xs], Ys, Rs)
+%         ).
+
+merge([], Ys, Ys).
+merge([X|Xs], Ys, Ms) :- merge_(Ys, X, Xs, Ms).
+
+% merge_(List, H, T, Ms): merge List with [H|T], dispatching on List
+merge_([], X, Xs, [X|Xs]).
+merge_([Y|Ys], X, Xs, Ms) :-
         (   X @< Y ->
             Ms = [X|Rs],
-            merge(Xs, [Y|Ys], Rs)
+            merge_(Xs, Y, Ys, Rs)
         ;   Ms = [Y|Rs],
-            merge([X|Xs], Ys, Rs)
+            merge_(Ys, X, Xs, Rs)
         ).
+
+% Me add
+
+rows(G, [X|Xs]) --> call(G, X), eol, rows(G, Xs).
+rows(_, []) --> ws, call(eos).
+
+numbers(Ns) --> rows(integer, Ns).
