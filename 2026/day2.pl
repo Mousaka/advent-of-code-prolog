@@ -26,7 +26,7 @@ distance([Color|Cs], N0, N):-
 distance([], N, N).
 
 
-color_ints([I|Is]) --> [X], { char_type(X, alpha),to_int(X, I)}, color_ints(Is). % number
+color_ints([I|Is]) --> [X], {to_int(X, I)}, color_ints(Is).
 color_ints([]) --> eol.
 
 order(as_is, Cs, Cs).
