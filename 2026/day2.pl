@@ -37,13 +37,10 @@ order(flipped, Cs, Flipped):-
 
 
 r_first_flip(Cs,Flipped):-
-    append(Taken, Rest, Cs),
-    Taken = [X|_], % Not empty
-    X = 1, % Can't find a solution if first color is not r.
-    maplist(\=(X),Rest),
-    maplist(=(X),Taken),
-    reverse(Rest,RestRev),
-    append(Taken, RestRev, Flipped).
+    tpartition(=(1), Cs, Reds, Rest),
+    Reds = [_|_], % Not empty
+    reverse(Rest, RestRev),
+    append(Reds, RestRev, Flipped).
 
 
 solve(Order,N1):-
