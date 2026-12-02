@@ -21,16 +21,29 @@ dist_to_color_int(Dist, I) :-
 dist_between_color_ints(I1, I2, Dist) :-
     Dist #= (I2 - I1 - 1) mod 6 + 1. 
 
-distance_(N0, N) -->  [X], { char_type(X, alpha), 
-                            to_int(X,Color),
-                            dist_to_color_int(N0,CurrentColor),
-                            dist_between_color_ints(CurrentColor,Color,D),
-                            N1 #= N0 + D },distance_(N1, N).
-distance_(N, N) --> eol.
 
-distance(N) -->
-    distance_(1, N).
+distance([Color|Cs], N0, N):-
+    dist_to_color_int(N0, CurrentColor),
+    dist_between_color_ints(CurrentColor,Color, D),
+    N1 #= N0 + D,
+    distance(Cs, N1, N).
+
+distance([], N, N).
+
+color_ints([I|Is]) --> [X], { char_type(X, alpha),to_int(X, I)}, color_ints(Is). % number
+color_ints([]) --> eol.
 
 solveA(N1):-
-  phrase_from_file(distance(N), 'i2.txt'),
+  phrase_from_file(color_ints(Cs), 'i2.txt'),
+  distance(Cs, 1, N),
   N1 #= N - 1. % Fix off by one.
+
+%% B
+
+
+opti(N, Opt):-
+    mergesort(N, Opt).
+    %% Can I reuse logic for getting the distance here?
+solveB(Opt):-
+    phrase_from_file(color_ints(N), 'e2b.txt'),
+    opti(N, Opt).
