@@ -96,7 +96,7 @@ digits_r([D|Ds]) --> digit(D), digits_r(Ds).
 digits_r([]) --> [].
 digit(D) --> [D], { char_type(D, decimal_digit)}.
 
-word([X|Xs]) --> [X], { char_type(X, alnum) }, word(Xs).
+word([X|Xs]) --> [X], { char_type(X, alnum) }, word(Xs). % number
 word([]) --> "".
 
 whitespace(' ').
