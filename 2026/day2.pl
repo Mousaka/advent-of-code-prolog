@@ -38,7 +38,6 @@ order(flipped, Cs, Flipped):-
 
 r_first_flip(Cs,Flipped):-
     tpartition(=(1), Cs, Reds, Rest),
-    Reds = [_|_], % Not empty
     reverse(Rest, RestRev),
     append(Reds, RestRev, Flipped).
 
