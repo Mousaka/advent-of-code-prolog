@@ -33,4 +33,4 @@ distance(N) -->
 
 solveA(N1):-
   phrase_from_file(distance(N), 'i2.txt'),
-  N1 #= N - 1.
+  N1 #= N - 1. % Fix off by one.
