@@ -11,7 +11,8 @@ square(Trees) :-
     BottomRow #= TopRow + Side,
     tuples_in([[TopRow, LeftCol], [TopRow, RightCol],
                [BottomRow, LeftCol], [BottomRow, RightCol]], Trees),
-    label([TopRow, LeftCol, BottomRow, RightCol]).
+    % Experimented with labeling and [bisect] made it twice as fast. Not sure how.
+    labeling([bisect],[TopRow, LeftCol, BottomRow, RightCol]). 
 
 
 solveA(L):-
