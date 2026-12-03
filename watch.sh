@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Re-run a Scryer goal whenever a .pl/.txt file in a year dir or utils.pl changes.
+#
+# Usage (from repo root):
+#   ./watch.sh 2026/day3.pl                 # runs solveA(S), prints S
+#   ./watch.sh 2026/day3.pl solveB          # runs solveB(S), prints S
+#   ./watch.sh 2026/day3.pl 'solveA(S), write(S), nl'   # arbitrary goal
+set -u
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+FILE="${1:?usage: watch.sh <year/dayN.pl> [pred|goal]}"
+ARG="${2:-solveA}"
+
+# Bare predicate name -> P(S), write S. Anything else is used as-is.
+if [[ "$ARG" =~ ^[a-z][A-Za-z0-9_]*$ ]]; then
+  GOAL="$ARG(S), write(S), nl"
+else
+  GOAL="$ARG"
+fi
+
+DIR="$(cd "$ROOT/$(dirname "$FILE")" && pwd)"
+BASE="$(basename "$FILE")"
+
+snapshot() {
+  stat -f '%m %N' "$ROOT/utils.pl" "$DIR"/*.pl "$DIR"/*.txt 2>/dev/null
+}
+
+run() {
+  clear
+  printf '\033[2m%s  %s  ?- %s\033[0m\n\n' "$(date +%T)" "$FILE" "$GOAL"
+  # cd so relative paths like 'e3.txt' and '../utils.pl' resolve.
+  (cd "$DIR" && timeout 30 scryer-prolog -g "$GOAL" -g halt "$BASE")
+  local rc=$?
+  [[ $rc -eq 124 ]] && printf '\n\033[31mTIMEOUT (30s)\033[0m\n'
+  printf '\n\033[2m-- watching for changes (Ctrl-C to quit) --\033[0m\n'
+}
+
+last="$(snapshot)"
+run
+while sleep 0.5; do
+  now="$(snapshot)"
+  if [[ "$now" != "$last" ]]; then
+    last="$now"
+    run
+  fi
+done
