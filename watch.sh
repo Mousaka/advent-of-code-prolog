@@ -25,13 +25,22 @@ snapshot() {
   stat -f '%m %N' "$ROOT/utils.pl" "$DIR"/*.pl "$DIR"/*.txt 2>/dev/null
 }
 
+# Milliseconds since epoch (macOS bash 3.2 has no $EPOCHREALTIME).
+now_ms() {
+  perl -MTime::HiRes=time -e 'printf "%d\n", time*1000'
+}
+
 run() {
   clear
   printf '\033[2m%s  %s  ?- %s\033[0m\n\n' "$(date +%T)" "$FILE" "$GOAL"
+  local t0 t1
+  t0="$(now_ms)"
   # cd so relative paths like 'e3.txt' and '../utils.pl' resolve.
   (cd "$DIR" && timeout 30 scryer-prolog -g "$GOAL" -g halt "$BASE")
   local rc=$?
+  t1="$(now_ms)"
   [[ $rc -eq 124 ]] && printf '\n\033[31mTIMEOUT (30s)\033[0m\n'
+  printf '\n\033[36mtime: %d.%03ds\033[0m\n' $(( (t1 - t0) / 1000 )) $(( (t1 - t0) % 1000 ))
   printf '\n\033[2m-- watching for changes (Ctrl-C to quit) --\033[0m\n'
 }
 
