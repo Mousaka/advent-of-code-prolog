@@ -39,7 +39,7 @@ move([L,S], [[R1, C1], [R2, C2], [R3, C3], [R4, C4]]):-
                   %  |
                   %  .---#
 
-k_square(Trees, Start, Knight) :-
+knight_square(Trees, Start, Knight) :-
     maplist(#=<(MinR), [R2, R3, R4]),
     maplist(#>=(MaxC), [C1, C3, C4]),
     Start = [MinR, C1],
@@ -58,5 +58,5 @@ solveA(L):-
     phrase_from_file(lines(Map), 'i3.txt'),
     trees(Map, Trees),
     % findall(_, square(Trees), Xs), % Solution A
-    findall(_, k_square(Trees,_,_), Xs), % Solution B
+    findall(_, knight_square(Trees,_,_), Xs), % Solution B
     length(Xs,L).
