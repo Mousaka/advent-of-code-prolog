@@ -45,7 +45,7 @@ knight_square(Trees, Start, Knight) :-
     labeling([bisect],[MinR, R2, R3, R4, C1, MaxC, C3, C4]).
 
 
-solveA(L):-
+solve(L):-
     phrase_from_file(lines(Map), 'i3.txt'),
     trees(Map, Trees),
     % findall(_, square(Trees), Xs), % Solution A
