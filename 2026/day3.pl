@@ -39,7 +39,7 @@ move([L,S], [[R1, C1], [R2, C2], [R3, C3], [R4, C4]]):-
                   %  |
                   %  .---#
 
-k_square(Trees, Start, Horse) :-
+k_square(Trees, Start, Knight) :-
     maplist(#=<(MinR), [R2, R3, R4]),
     maplist(#>=(MaxC), [C1, C3, C4]),
     Start = [MinR, C1],
@@ -48,8 +48,8 @@ k_square(Trees, Start, Horse) :-
     L #= MaxC - C1,
     S #= R2 - MinR,
     L + S #> 0,
-    Horse = [L,S],
-    move(Horse, [[MinR, C1], [R2, MaxC], [R3, C3], [R4, C4]]),
+    Knight = [L,S],
+    move(Knight, [[MinR, C1], [R2, MaxC], [R3, C3], [R4, C4]]),
     tuples_in([[MinR, C1], [R2, MaxC], [R3, C3], [R4, C4]], Trees),
     labeling([bisect],[MinR, R2, R3, R4, C1, MaxC, C3, C4]).
 
@@ -58,5 +58,5 @@ solveA(L):-
     phrase_from_file(lines(Map), 'i3.txt'),
     trees(Map, Trees),
     % findall(_, square(Trees), Xs), % Solution A
-    findall(_, k_square(Trees,Start,Horse), Xs), % Solution B
+    findall(_, k_square(Trees,_,_), Xs), % Solution B
     length(Xs,L).
