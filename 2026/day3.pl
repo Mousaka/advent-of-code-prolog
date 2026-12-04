@@ -44,10 +44,16 @@ knight_square(Trees, Start, Knight) :-
     tuples_in([[MinR, C1], [R2, MaxC], [R3, C3], [R4, C4]], Trees),
     labeling([bisect],[MinR, R2, R3, R4, C1, MaxC, C3, C4]).
 
-
-solve(L):-
-    phrase_from_file(lines(Map), 'i3.txt'),
+solve(Part, L):-
+    phrase_from_file(lines(Map), 'e33.txt'),
     trees(Map, Trees),
-    % findall(_, square(Trees), Xs), % Solution A
-    findall(_, knight_square(Trees,_,_), Xs), % Solution B
-    length(Xs,L).
+    solve(Part, Trees, Xs),
+    length(Xs, L).
+
+% Part 1
+solve(a, Trees, Xs):-
+    findall(_, square(Trees), Xs).
+
+% Part 2
+solve(b, Trees, Xs):-
+    findall(_, knight_square(Trees,_,_), Xs).

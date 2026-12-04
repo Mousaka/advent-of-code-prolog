@@ -2,17 +2,20 @@
 # Re-run a Scryer goal whenever a .pl/.txt file in a year dir or utils.pl changes.
 #
 # Usage (from repo root):
-#   ./watch.sh 2026/day3.pl                 # runs solveA(S), prints S
-#   ./watch.sh 2026/day3.pl solveB          # runs solveB(S), prints S
-#   ./watch.sh 2026/day3.pl 'solveA(S), write(S), nl'   # arbitrary goal
+#   ./watch.sh 2026/day3.pl                 # runs solve(a, S), prints S
+#   ./watch.sh 2026/day3.pl b               # runs solve(b, S), prints S
+#   ./watch.sh 2026/day3.pl solveB          # runs solveB(S), prints S (older days)
+#   ./watch.sh 2026/day3.pl 'solve(b, S), write(S), nl'   # arbitrary goal
 set -u
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-FILE="${1:?usage: watch.sh <year/dayN.pl> [pred|goal]}"
-ARG="${2:-solveA}"
+FILE="${1:?usage: watch.sh <year/dayN.pl> [a|b|pred|goal]}"
+ARG="${2:-a}"
 
-# Bare predicate name -> P(S), write S. Anything else is used as-is.
-if [[ "$ARG" =~ ^[a-z][A-Za-z0-9_]*$ ]]; then
+# a/b -> solve(Part, S). Bare predicate name -> P(S). Anything else as-is.
+if [[ "$ARG" =~ ^[ab]$ ]]; then
+  GOAL="solve($ARG, S), write(S), nl"
+elif [[ "$ARG" =~ ^[a-z][A-Za-z0-9_]*$ ]]; then
   GOAL="$ARG(S), write(S), nl"
 else
   GOAL="$ARG"
