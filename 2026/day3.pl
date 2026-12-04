@@ -15,10 +15,11 @@ square(Trees) :-
     labeling([bisect],[TopRow, LeftCol, BottomRow, RightCol]). 
 
 
-move([L,S], [[R1, C1], [R2, C2], [R3, C3], [R4, C4]]):-
-    C2 #= C1 + L, %    #---.
-    R2 #= R1 + S, %        | 
-                  %        # 
+move([L,S], [[R2, C2], [R3, C3], [R4, C4]]):-
+    % Move 1 already known to work since L and S is defined from it before.
+    % C2 #= C1 + L, %    #---.
+    % R2 #= R1 + S, %        | 
+    %               %        # 
 
     C3 #= C2 - S, %        # 
     R3 #= R2 + L, %        | 
@@ -40,12 +41,12 @@ knight_square(Trees, Start, Knight) :-
     S #= R2 - MinR,
     L + S #> 0,
     Knight = [L,S],
-    move(Knight, [[MinR, C1], [R2, MaxC], [R3, C3], [R4, C4]]),
+    move(Knight, [[R2, MaxC], [R3, C3], [R4, C4]]),
     tuples_in([[MinR, C1], [R2, MaxC], [R3, C3], [R4, C4]], Trees),
     labeling([bisect],[MinR, R2, R3, R4, C1, MaxC, C3, C4]).
 
 solve(Part, L):-
-    phrase_from_file(lines(Map), 'e33.txt'),
+    phrase_from_file(lines(Map), 'i3.txt'),
     trees(Map, Trees),
     solve(Part, Trees, Xs),
     length(Xs, L).
