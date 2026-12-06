@@ -20,6 +20,20 @@
   button, select, input { font: inherit; }
   button { padding: 4px 12px; min-width: 70px; }
   #wrap { display: flex; gap: 16px; align-items: flex-start; }
+  #main { flex: 1; display: flex; gap: 16px; align-items: flex-start; min-width: 0; }
+  #inputs { width: 25vw; flex: none; max-height: calc(100vh - 70px); overflow-y: auto;
+            position: sticky; top: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .ex { border: 1px solid #ccc; border-radius: 4px; background: #fff; cursor: pointer; }
+  .ex:hover { border-color: #888; }
+  .ex.on { border: 2px solid #1b98e0; cursor: default; }
+  .ex .name { font: 12px ui-monospace, monospace; padding: 3px 8px; border-bottom: 1px solid #ddd;
+              background: #f2f2f2; border-radius: 4px 4px 0 0; }
+  .ex.on .name { background: #e3f1fb; font-weight: bold; }
+  #real { position: sticky; top: 0; z-index: 1; padding: 6px; border: 1px solid #ccc;
+          border-radius: 4px; background: #fff; cursor: pointer; font: 12px ui-monospace, monospace; }
+  #real:hover { border-color: #888; }
+  #real.on { border: 2px solid #1b98e0; background: #e3f1fb; font-weight: bold; cursor: default; }
+  .ex pre { margin: 0; padding: 6px 8px; font: 12px/1.15 ui-monospace, monospace; overflow-x: auto; }
   canvas { background: #fff; border: 1px solid #ccc; }
   #side { font: 12px ui-monospace, monospace; white-space: pre; min-width: 300px; }
   .k { color: #888; }
@@ -27,7 +41,6 @@
 <div id="bar">
   <strong>Day 3 · WASM</strong>
   <select id="part"><option value="b">part b</option><option value="a">part a</option></select>
-  <input id="file" value="3e5.txt" size="10">
   <button id="load">Load</button>
   <button id="play">Play</button>
   <button id="step">Step</button>
@@ -35,7 +48,10 @@
   <span id="rate"></span>
   <span class="k">space = play/pause · → = step</span>
 </div>
-<div id="wrap"><canvas id="cv"></canvas><div id="side">loading Scryer…</div></div>
+<div id="wrap">
+  <div id="main"><canvas id="cv"></canvas><div id="side">loading Scryer…</div></div>
+  <div id="inputs"><button id="real">3i.txt · real input</button></div>
+</div>
 
 <script type="module">
 import initScryer, { MachineBuilder } from "../web/scryer/scryer_prolog.js";
@@ -94,6 +110,7 @@ const cv = $('cv'), g = cv.getContext('2d');
 let W = 0, H = 0, cell = 1, trees = [];
 let it = null, done = false, playing = false, budget = 0;
 let state = null, found = [], states = 0, log = [];
+let file = '3e5.txt';               // the input in use: a click on a preview changes it
 
 // Answer terms from the raw wasm API look like {list: [...]}, {integer: ...}.
 const num = x => Number(x?.integer ?? x);
@@ -106,7 +123,7 @@ async function load() {
   it = null; playing = false; done = false; state = null; found = []; states = 0; log = [];
   const day3 = (await (await fetch('3.pl')).text())
     .replace(/^:- use_module\('\.\.\/utils\.pl'\)\.$/m, '');   // no FS in the browser
-  const text = await (await fetch($('file').value)).text();
+  const text = await (await fetch(file)).text();
   const rows = text.split('\n').filter(l => l.length);
   H = rows.length; W = rows[0].length; trees = [];
   rows.forEach((row, r) => [...row].forEach((ch, c) => ch === '#' && trees.push([r, c])));
@@ -140,8 +157,9 @@ function next() {                   // one answer = one search step
 
 function speed() { return Math.round(Math.pow(5000, $('speed').value / 100)); }
 
-function resize() {
-  cell = Math.max(2, Math.floor(Math.min(760 / W, (innerHeight - 90) / H)));
+function resize() {               // the canvas gets what the side text and previews leave
+  const room = Math.min(760, $('main').clientWidth - $('side').offsetWidth - 16);
+  cell = Math.max(2, Math.floor(Math.min(room / W, (innerHeight - 90) / H)));
   cv.width = W * cell; cv.height = H * cell;
 }
 
@@ -206,15 +224,40 @@ function tick(now) {
 
 $('load').onclick = load;
 $('part').onchange = load;           // switching part or input restarts the search
-$('file').onchange = load;           // (text input: on Enter or leaving the field)
 $('play').onclick = () => { if (!done) playing = !playing; };
 $('step').onclick = () => { playing = false; next(); };
 addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;
   if (e.key === ' ') { e.preventDefault(); if (!done) playing = !playing; }
   if (e.key === 'ArrowRight' || e.key === 'n') { playing = false; next(); }
 });
 addEventListener('resize', () => W && resize());
+
+// Example inputs 3e.txt, 3e2.txt, 3e3.txt, ... (until one is missing), shown as
+// previews on the right. Clicking one makes it the input and moves it to the top.
+const examples = [];
+for (let n = 1; ; n++) {
+  const f = n === 1 ? '3e.txt' : `3e${n}.txt`;
+  const r = await fetch(f).catch(() => null);
+  if (!r?.ok) break;
+  const box = document.createElement('div');
+  box.className = 'ex';
+  box.innerHTML = '<div class="name"></div><pre></pre>';
+  box.querySelector('.name').textContent = f;
+  box.querySelector('pre').textContent = await r.text();
+  box.onclick = () => { if (f !== file) { file = f; showInputs(); load(); } };
+  examples.push({ f, box });
+}
+if (!examples.some(e => e.f === file) && examples.length) file = examples[0].f;
+// The real input is a button that stays at the top of the column.
+const REAL = '3i.txt';
+$('real').onclick = () => { if (file !== REAL) { file = REAL; showInputs(); load(); } };
+function showInputs() {            // the one in use first, the rest in file order
+  $('real').classList.toggle('on', file === REAL);
+  const order = [...examples].sort((x, y) => (y.f === file) - (x.f === file));
+  for (const { f, box } of order) { box.classList.toggle('on', f === file); $('inputs').append(box); }
+  $('inputs').scrollTop = 0;
+}
+showInputs();
 
 // Live reload (needs web/serve.pl, which answers GET /__mtime/<file>).
 // This page changed: reload it. 3.pl or the input changed: run load() again.
@@ -234,8 +277,14 @@ setInterval(async () => {
   polling = true;
   try {
     if (await changed(location.pathname)) return location.reload();
-    const a = await changed('3.pl'), b = await changed($('file').value);
-    if (a || b) { await load(); log.push('(reloaded: ' + (a ? '3.pl' : $('file').value) + ' changed)'); }
+    const a = await changed('3.pl');
+    let b = false;
+    for (const { f, box } of examples) if (await changed(f)) {   // refresh the preview
+      box.querySelector('pre').textContent = await (await fetch(f)).text();
+      if (f === file) b = true;
+    }
+    if (file === REAL && await changed(REAL)) b = true;
+    if (a || b) { await load(); log.push('(reloaded: ' + (a ? '3.pl' : file) + ' changed)'); }
   } finally { polling = false; }
 }, 500);
 
