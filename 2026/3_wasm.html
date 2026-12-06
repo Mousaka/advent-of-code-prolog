@@ -39,9 +39,11 @@
   .ex.on pre { cursor: text; }
   .ex pre:focus { outline: 2px solid #e6a700; outline-offset: -2px; background: #fffbea; }
   .ex.on .name { background: #e3f1fb; font-weight: bold; }
-  #real { position: sticky; top: 0; z-index: 1; padding: 6px; border: 1px solid #ccc;
-          border-radius: 4px; background: #fff; cursor: pointer; font: 12px ui-monospace, monospace; }
-  #real:hover { border-color: #888; }
+  #btns { position: sticky; top: 0; z-index: 1; display: flex; flex-direction: column; gap: 6px;
+          background: #fafafa; }
+  #btns button { padding: 6px; border: 1px solid #ccc; border-radius: 4px; background: #fff;
+                 cursor: pointer; font: 12px ui-monospace, monospace; }
+  #btns button:hover { border-color: #888; }
   #real.on { border: 2px solid #1b98e0; background: #e3f1fb; font-weight: bold; cursor: default; }
   .ex pre { margin: 0; padding: 6px 8px; font: 12px/1.15 ui-monospace, monospace; overflow-x: auto; }
   canvas { background: #fff; border: 1px solid #ccc; }
@@ -61,7 +63,8 @@
 <div id="wrap">
   <div id="col"><canvas id="cv"></canvas><div id="below"></div></div>
   <div id="side">loading Scryer…</div>
-  <div id="inputs"><button id="real">3i.txt · real input</button></div>
+  <div id="inputs"><div id="btns"><button id="real">3i.txt · real input</button>
+    <button id="custom">+ custom example</button></div></div>
 </div>
 
 <script type="module">
@@ -283,23 +286,21 @@ addEventListener('resize', () => W && resize());
 // previews on the right. Clicking one makes it the input and moves it to the top.
 // Clicking the one in use edits its text; leaving the edit (click elsewhere, Escape)
 // reruns with it. Edits live only in this page; "reset" restores the file's text.
+// "+ custom example" adds an empty one on top, in edit mode; "remove" drops it.
 const norm = t => t.replace(/\n*$/, '\n');
 const edited = ex => norm(ex.text) !== norm(ex.orig);
 function setText(ex, t) {
   ex.text = t; ex.pre.textContent = t;
-  ex.box.querySelector('.reset').hidden = !edited(ex);
+  if (!ex.custom) ex.box.querySelector('.reset').hidden = !edited(ex);
 }
-for (let n = 1; ; n++) {
-  const f = n === 1 ? '3e.txt' : `3e${n}.txt`;
-  const r = await fetch(f).catch(() => null);
-  if (!r?.ok) break;
+function addExample(f, orig, custom) {
   const box = document.createElement('div');
   box.className = 'ex';
-  box.innerHTML = '<div class="name"><span></span><button class="reset" hidden title="restore the file\'s text">reset</button></div><pre></pre>';
+  box.innerHTML = '<div class="name"><span></span><button class="reset"></button></div><pre></pre>';
   box.querySelector('span').textContent = f;
-  const pre = box.querySelector('pre');
-  const ex = { f, box, pre, orig: '', text: '' };
-  setText(ex, ex.orig = await r.text());
+  const pre = box.querySelector('pre'), btn = box.querySelector('.reset');
+  const ex = { f, box, pre, orig: '', text: '', custom };
+  setText(ex, ex.orig = orig);
   box.onclick = () => {
     if (f !== file) { file = f; showInputs(); load(); }
     else if (document.activeElement !== pre) pre.focus();   // e.g. a click on the name
@@ -310,13 +311,36 @@ for (let n = 1; ; n++) {
     setText(ex, t);
     if (f === file) load();
   };
-  box.querySelector('.reset').onclick = e => {
-    e.stopPropagation();             // don't select or edit the box
-    setText(ex, ex.orig);
-    if (f === file) load();
-  };
-  examples.push(ex);
+  if (custom) {                      // no file to reset to: remove it instead
+    btn.textContent = 'remove'; btn.title = 'remove this example'; btn.hidden = false;
+    btn.onclick = e => {
+      e.stopPropagation();
+      examples.splice(examples.indexOf(ex), 1); box.remove();
+      if (f === file) { file = examples[0]?.f ?? REAL; showInputs(); load(); }
+    };
+  } else {
+    btn.textContent = 'reset'; btn.title = "restore the file's text";
+    btn.onclick = e => {
+      e.stopPropagation();           // don't select or edit the box
+      setText(ex, ex.orig);
+      if (f === file) load();
+    };
+  }
+  return ex;
 }
+for (let n = 1; ; n++) {
+  const f = n === 1 ? '3e.txt' : `3e${n}.txt`;
+  const r = await fetch(f).catch(() => null);
+  if (!r?.ok) break;
+  examples.push(addExample(f, await r.text(), false));
+}
+let customs = 0;
+$('custom').onclick = () => {        // newest custom first, selected and in edit mode
+  const ex = addExample(`custom ${++customs}`, '', true);
+  examples.unshift(ex);
+  file = ex.f; showInputs(); load();
+  ex.pre.focus();
+};
 if (!examples.some(e => e.f === file) && examples.length) file = examples[0].f;
 // The real input is a button that stays at the top of the column.
 const REAL = '3i.txt';
@@ -353,7 +377,7 @@ setInterval(async () => {
     if (await changed(location.pathname)) return location.reload();
     const a = await changed('3.pl');
     let b = false;
-    for (const ex of examples) if (await changed(ex.f)) {   // refresh the preview
+    for (const ex of examples) if (!ex.custom && await changed(ex.f)) {   // refresh the preview
       const keep = edited(ex) || document.activeElement === ex.pre;   // unless edited here
       ex.orig = await (await fetch(ex.f)).text();
       if (keep) setText(ex, ex.text);
