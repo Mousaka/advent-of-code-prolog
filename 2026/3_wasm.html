@@ -109,6 +109,8 @@ const $ = id => document.getElementById(id);
 const cv = $('cv'), g = cv.getContext('2d');
 let W = 0, H = 0, cell = 1, trees = [];
 let it = null, done = false, playing = false, budget = 0;
+let machine = null;                 // keep it referenced: the QueryState doesn't, and if GC
+                                    // frees the Machine mid-query, the query panics at its end
 let state = null, found = [], states = 0, log = [];
 let file = '3e5.txt';               // the input in use: a click on a preview changes it
 
@@ -128,7 +130,7 @@ async function load() {
   H = rows.length; W = rows[0].length; trees = [];
   rows.forEach((row, r) => [...row].forEach((ch, c) => ch === '#' && trees.push([r, c])));
   resize();
-  const machine = new MachineBuilder().build();   // fresh machine per run
+  machine = new MachineBuilder().build();   // fresh machine per run
   // One consult: consulting into "user" again could replace the first text.
   machine.consultModuleString('user',
     ':- use_module(library(clpz)).\n:- use_module(library(lists)).\n' + day3 + '\n' + EVENTS);
@@ -138,7 +140,11 @@ async function load() {
 
 function next() {                   // one answer = one search step
   if (!it || done) return;
-  const r = it.next();
+  let r;
+  try { r = it.next(); }
+  catch (err) {                     // a WASM crash ends this run, not the whole page
+    done = true; playing = false; log.push('Scryer crashed: ' + err); console.error(err); return;
+  }
   if (r.done) { done = true; playing = false; log.push('(no more answers)'); return; }
   const ans = r.value;
   if (!ans?.bindings?.E) {          // a final `false` answer ends the search
