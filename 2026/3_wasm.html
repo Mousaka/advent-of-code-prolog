@@ -230,10 +230,15 @@ function tick(now) {
 
 $('load').onclick = load;
 $('part').onchange = load;           // switching part or input restarts the search
-$('play').onclick = () => { if (!done) playing = !playing; };
+// Play after a final state (DONE, error, crash) starts the run over.
+async function play() {
+  if (done || !it) { await load(); playing = true; }
+  else playing = !playing;
+}
+$('play').onclick = play;
 $('step').onclick = () => { playing = false; next(); };
 addEventListener('keydown', e => {
-  if (e.key === ' ') { e.preventDefault(); if (!done) playing = !playing; }
+  if (e.key === ' ') { e.preventDefault(); play(); }
   if (e.key === 'ArrowRight' || e.key === 'n') { playing = false; next(); }
 });
 addEventListener('resize', () => W && resize());
