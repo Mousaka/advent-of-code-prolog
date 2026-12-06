@@ -236,10 +236,16 @@ async function play() {
   else playing = !playing;
 }
 $('play').onclick = play;
-$('step').onclick = () => { playing = false; next(); };
+// Step after a final state starts the run over, paused before the first step.
+async function step() {
+  playing = false;
+  if (done || !it) await load();
+  else next();
+}
+$('step').onclick = step;
 addEventListener('keydown', e => {
   if (e.key === ' ') { e.preventDefault(); play(); }
-  if (e.key === 'ArrowRight' || e.key === 'n') { playing = false; next(); }
+  if (e.key === 'ArrowRight' || e.key === 'n') step();
 });
 addEventListener('resize', () => W && resize());
 
