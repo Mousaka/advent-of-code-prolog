@@ -2,10 +2,10 @@
 # Re-run a Scryer goal whenever a .pl/.txt file in a year dir or utils.pl changes.
 #
 # Usage (from repo root):
-#   ./watch.sh 2026/day3.pl                 # runs solve(a, S), prints S
-#   ./watch.sh 2026/day3.pl b               # runs solve(b, S), prints S
-#   ./watch.sh 2026/day3.pl solveB          # runs solveB(S), prints S (older days)
-#   ./watch.sh 2026/day3.pl 'solve(b, S), write(S), nl'   # arbitrary goal
+#   ./watch.sh 2026/3.pl                 # runs solve(a, S), prints S
+#   ./watch.sh 2026/3.pl b               # runs solve(b, S), prints S
+#   ./watch.sh 2026/3.pl solveB          # runs solveB(S), prints S (older days)
+#   ./watch.sh 2026/3.pl 'solve(b, S), write(S), nl'   # arbitrary goal
 set -u
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -38,7 +38,7 @@ run() {
   printf '\033[2m%s  %s  ?- %s\033[0m\n\n' "$(date +%T)" "$FILE" "$GOAL"
   local t0 t1
   t0="$(now_ms)"
-  # cd so relative paths like 'e3.txt' and '../utils.pl' resolve.
+  # cd so relative paths like '3e.txt' and '../utils.pl' resolve.
   (cd "$DIR" && timeout 30 scryer-prolog -g "$GOAL" -g halt "$BASE")
   local rc=$?
   t1="$(now_ms)"

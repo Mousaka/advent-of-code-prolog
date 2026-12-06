@@ -42,13 +42,13 @@ log_request(Path, Code, Method) :-
     ;   format("~d ~a ~s~n", [Code, Method, Path])
     ).
 
-% Path is the request path as chars, e.g. "/2026/day3_wasm.html".
+% Path is the request path as chars, e.g. "/2026/3_wasm.html".
 respond(Method, Path, Handle, Code) :-
     (   Method == get, Path = "/"
     ->  Code = 307,
-        '$http_answer'(Handle, Code, [location("/2026/day3_wasm.html")], Out),
+        '$http_answer'(Handle, Code, [location("/2026/3_wasm.html")], Out),
         close(Out)
-    ;   % Live reload: GET /__mtime/2026/day3.pl answers that file's
+    ;   % Live reload: GET /__mtime/2026/3.pl answers that file's
         % modification time (whole seconds) as text. Pages poll it.
         Method == get, append("/__mtime/", File, Path), safe(File), file_exists(File)
     ->  Code = 200,

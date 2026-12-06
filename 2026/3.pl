@@ -10,7 +10,7 @@ square(Trees, Corners) :-
     % Experimented with labeling and [bisect] made it twice as fast. Not sure how.
     labeling([bisect], Vs).
 
-% Constraints only; Vs are the variables to label (also used by day3_live.pl).
+% Constraints only; Vs are the variables to label (also used by 3_wasm.html).
 square_(Trees, [[TopRow, LeftCol], [TopRow, RightCol],
                 [BottomRow, RightCol], [BottomRow, LeftCol]],
         [TopRow, LeftCol, BottomRow, RightCol]) :-
@@ -58,7 +58,7 @@ knight_square_(Trees, Start, Knight,
     tuples_in([[MinR, C1], [R2, MaxC], [R3, C3], [R4, C4]], Trees).
 
 solve(Part, L):-
-    phrase_from_file(lines(Map), 'i3.txt'),
+    phrase_from_file(lines(Map), '3i.txt'),
     trees(Map, Trees),
     solve(Part, Trees, Xs),
     length(Xs, L).

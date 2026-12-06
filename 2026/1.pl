@@ -27,7 +27,7 @@ solve_(Order, Ns, Res) :-
     Res #= A * B * C.
 
 solve(Order,S):-
-    phrase_from_file(numbers(Ns), 'i1.txt'),
+    phrase_from_file(numbers(Ns), '1i.txt'),
     solve_(Order, Ns, S).
 
 solveA(S) :-

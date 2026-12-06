@@ -40,7 +40,7 @@ r_first_flip(Cs,Flipped):-
 
 
 solve(Order,N1):-
-    phrase_from_file(color_ints(Cs), 'i2.txt'),
+    phrase_from_file(color_ints(Cs), '2i.txt'),
     order(Order, Cs, Opt),
     distance(Opt, 1, N),
     N1 #= N - 1. % Fix off by one.

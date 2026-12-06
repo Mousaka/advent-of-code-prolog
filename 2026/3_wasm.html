@@ -8,7 +8,7 @@
       scryer-prolog web/serve.pl     # or ./web/watch-serve.sh to restart on edits
       open http://localhost:8000/
 
-  The page fetches day3.pl and the chosen input file, consults day3.pl into
+  The page fetches 3.pl and the chosen input file, consults 3.pl into
   an in-browser Scryer, and pulls search events one *answer* at a time from
   the query event(Part, Trees, E). Pausing simply means not asking for the
   next answer.
@@ -27,7 +27,7 @@
 <div id="bar">
   <strong>Day 3 · WASM</strong>
   <select id="part"><option value="b">part b</option><option value="a">part a</option></select>
-  <input id="file" value="e35.txt" size="10">
+  <input id="file" value="3e5.txt" size="10">
   <button id="load">Load</button>
   <button id="play">Play</button>
   <button id="step">Step</button>
@@ -104,7 +104,7 @@ console.log('scryer', await fetch('../web/scryer/VERSION').then(r => r.text(), (
 async function load() {
   try { if (it && !done) it.drop(); } catch {}
   it = null; playing = false; done = false; state = null; found = []; states = 0; log = [];
-  const day3 = (await (await fetch('day3.pl')).text())
+  const day3 = (await (await fetch('3.pl')).text())
     .replace(/^:- use_module\('\.\.\/utils\.pl'\)\.$/m, '');   // no FS in the browser
   const text = await (await fetch($('file').value)).text();
   const rows = text.split('\n').filter(l => l.length);
@@ -217,7 +217,7 @@ addEventListener('keydown', e => {
 addEventListener('resize', () => W && resize());
 
 // Live reload (needs web/serve.pl, which answers GET /__mtime/<file>).
-// This page changed: reload it. day3.pl or the input changed: run load() again.
+// This page changed: reload it. 3.pl or the input changed: run load() again.
 const dir = location.pathname.replace(/[^/]*$/, '');          // "/2026/"
 const mtime = f => fetch('/__mtime' + (f.startsWith('/') ? f : dir + f))
   .then(r => r.ok ? r.text() : null, () => null);
@@ -234,8 +234,8 @@ setInterval(async () => {
   polling = true;
   try {
     if (await changed(location.pathname)) return location.reload();
-    const a = await changed('day3.pl'), b = await changed($('file').value);
-    if (a || b) { await load(); log.push('(reloaded: ' + (a ? 'day3.pl' : $('file').value) + ' changed)'); }
+    const a = await changed('3.pl'), b = await changed($('file').value);
+    if (a || b) { await load(); log.push('(reloaded: ' + (a ? '3.pl' : $('file').value) + ' changed)'); }
   } finally { polling = false; }
 }, 500);
 
