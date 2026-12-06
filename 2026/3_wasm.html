@@ -27,7 +27,11 @@
   .ex:hover { border-color: #888; }
   .ex.on { border: 2px solid #1b98e0; cursor: default; }
   .ex .name { font: 12px ui-monospace, monospace; padding: 3px 8px; border-bottom: 1px solid #ddd;
-              background: #f2f2f2; border-radius: 4px 4px 0 0; }
+              background: #f2f2f2; border-radius: 4px 4px 0 0; display: flex; align-items: center; }
+  .ex .reset { margin-left: auto; min-width: 0; padding: 0 6px; font: 11px system-ui, sans-serif;
+               cursor: pointer; }
+  .ex.on pre { cursor: text; }
+  .ex pre:focus { outline: 2px solid #e6a700; outline-offset: -2px; background: #fffbea; }
   .ex.on .name { background: #e3f1fb; font-weight: bold; }
   #real { position: sticky; top: 0; z-index: 1; padding: 6px; border: 1px solid #ccc;
           border-radius: 4px; background: #fff; cursor: pointer; font: 12px ui-monospace, monospace; }
@@ -113,6 +117,7 @@ let machine = null;                 // keep it referenced: the QueryState doesn'
                                     // frees the Machine mid-query, the query panics at its end
 let state = null, found = [], states = 0, log = [];
 let file = '3e5.txt';               // the input in use: a click on a preview changes it
+const examples = [];                // { f, box, pre, orig, text }: text may be edited in the page
 
 // Answer terms from the raw wasm API look like {list: [...]}, {integer: ...}.
 const num = x => Number(x?.integer ?? x);
@@ -120,14 +125,18 @@ const list = x => x?.list ?? (Array.isArray(x) ? x : []);
 
 await initScryer();
 console.log('scryer', await fetch('../web/scryer/VERSION').then(r => r.text(), () => '?'));
-async function load() {
+// Loads run one after another; play/step wait for a pending one (e.g. from an edit).
+let pending = Promise.resolve();
+function load() { return pending = pending.then(load_, load_); }
+async function load_() {
   try { if (it && !done) it.drop(); } catch {}
   it = null; playing = false; done = false; state = null; found = []; states = 0; log = [];
   const day3 = (await (await fetch('3.pl')).text())
     .replace(/^:- use_module\('\.\.\/utils\.pl'\)\.$/m, '');   // no FS in the browser
-  const text = await (await fetch(file)).text();
+  const ex = examples.find(e => e.f === file);   // an example: use its (maybe edited) text
+  const text = ex ? ex.text : await (await fetch(file)).text();
   const rows = text.split('\n').filter(l => l.length);
-  H = rows.length; W = rows[0].length; trees = [];
+  H = Math.max(1, rows.length); W = Math.max(1, ...rows.map(r => r.length)); trees = [];
   rows.forEach((row, r) => [...row].forEach((ch, c) => ch === '#' && trees.push([r, c])));
   resize();
   machine = new MachineBuilder().build();   // fresh machine per run
@@ -232,6 +241,7 @@ $('load').onclick = load;
 $('part').onchange = load;           // switching part or input restarts the search
 // Play after a final state (DONE, error, crash) starts the run over.
 async function play() {
+  await pending;
   if (done || !it) { await load(); playing = true; }
   else playing = !playing;
 }
@@ -239,11 +249,13 @@ $('play').onclick = play;
 // Step after a final state starts the run over, paused before the first step.
 async function step() {
   playing = false;
+  await pending;
   if (done || !it) await load();
   else next();
 }
 $('step').onclick = step;
 addEventListener('keydown', e => {
+  if (e.target.isContentEditable) { if (e.key === 'Escape') e.target.blur(); return; }
   if (e.key === ' ') { e.preventDefault(); play(); }
   if (e.key === 'ArrowRight' || e.key === 'n') step();
 });
@@ -251,18 +263,41 @@ addEventListener('resize', () => W && resize());
 
 // Example inputs 3e.txt, 3e2.txt, 3e3.txt, ... (until one is missing), shown as
 // previews on the right. Clicking one makes it the input and moves it to the top.
-const examples = [];
+// Clicking the one in use edits its text; leaving the edit (click elsewhere, Escape)
+// reruns with it. Edits live only in this page; "reset" restores the file's text.
+const norm = t => t.replace(/\n*$/, '\n');
+const edited = ex => norm(ex.text) !== norm(ex.orig);
+function setText(ex, t) {
+  ex.text = t; ex.pre.textContent = t;
+  ex.box.querySelector('.reset').hidden = !edited(ex);
+}
 for (let n = 1; ; n++) {
   const f = n === 1 ? '3e.txt' : `3e${n}.txt`;
   const r = await fetch(f).catch(() => null);
   if (!r?.ok) break;
   const box = document.createElement('div');
   box.className = 'ex';
-  box.innerHTML = '<div class="name"></div><pre></pre>';
-  box.querySelector('.name').textContent = f;
-  box.querySelector('pre').textContent = await r.text();
-  box.onclick = () => { if (f !== file) { file = f; showInputs(); load(); } };
-  examples.push({ f, box });
+  box.innerHTML = '<div class="name"><span></span><button class="reset" hidden title="restore the file\'s text">reset</button></div><pre></pre>';
+  box.querySelector('span').textContent = f;
+  const pre = box.querySelector('pre');
+  const ex = { f, box, pre, orig: '', text: '' };
+  setText(ex, ex.orig = await r.text());
+  box.onclick = () => {
+    if (f !== file) { file = f; showInputs(); load(); }
+    else if (document.activeElement !== pre) pre.focus();   // e.g. a click on the name
+  };
+  pre.onblur = () => {               // leaving edit mode: rerun if the text changed
+    const t = norm(pre.innerText);
+    if (t === norm(ex.text)) return;
+    setText(ex, t);
+    if (f === file) load();
+  };
+  box.querySelector('.reset').onclick = e => {
+    e.stopPropagation();             // don't select or edit the box
+    setText(ex, ex.orig);
+    if (f === file) load();
+  };
+  examples.push(ex);
 }
 if (!examples.some(e => e.f === file) && examples.length) file = examples[0].f;
 // The real input is a button that stays at the top of the column.
@@ -271,7 +306,11 @@ $('real').onclick = () => { if (file !== REAL) { file = REAL; showInputs(); load
 function showInputs() {            // the one in use first, the rest in file order
   $('real').classList.toggle('on', file === REAL);
   const order = [...examples].sort((x, y) => (y.f === file) - (x.f === file));
-  for (const { f, box } of order) { box.classList.toggle('on', f === file); $('inputs').append(box); }
+  for (const { f, box, pre } of order) {
+    box.classList.toggle('on', f === file);
+    pre.contentEditable = f === file ? 'plaintext-only' : 'false';
+    $('inputs').append(box);
+  }
   $('inputs').scrollTop = 0;
 }
 showInputs();
@@ -296,9 +335,11 @@ setInterval(async () => {
     if (await changed(location.pathname)) return location.reload();
     const a = await changed('3.pl');
     let b = false;
-    for (const { f, box } of examples) if (await changed(f)) {   // refresh the preview
-      box.querySelector('pre').textContent = await (await fetch(f)).text();
-      if (f === file) b = true;
+    for (const ex of examples) if (await changed(ex.f)) {   // refresh the preview
+      const keep = edited(ex) || document.activeElement === ex.pre;   // unless edited here
+      ex.orig = await (await fetch(ex.f)).text();
+      if (keep) setText(ex, ex.text);
+      else { setText(ex, ex.orig); if (ex.f === file) b = true; }
     }
     if (file === REAL && await changed(REAL)) b = true;
     if (a || b) { await load(); log.push('(reloaded: ' + (a ? '3.pl' : file) + ' changed)'); }
