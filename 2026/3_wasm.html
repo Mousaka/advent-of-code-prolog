@@ -19,9 +19,15 @@
   #bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
   button, select, input { font: inherit; }
   button { padding: 4px 12px; min-width: 70px; }
+  /* Wide: graph | status | examples in one row. Narrower: resize() moves the examples,
+     then also the status, into #below: a row under the graph, exactly as wide as it.
+     There the examples wrap under the status when the two don't fit side by side. */
   #wrap { display: flex; gap: 16px; align-items: flex-start; }
-  #main { flex: 1; display: flex; gap: 16px; align-items: flex-start; min-width: 0; }
-  #inputs { width: 25vw; flex: none; max-height: calc(100vh - 70px); overflow-y: auto;
+  #col { flex: none; display: flex; flex-direction: column; gap: 16px; }
+  #below { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+  #below:empty { display: none; }
+  #cv { display: block; }
+  #inputs { flex: 1 0 240px; max-height: calc(100vh - 70px); overflow-y: auto;
             position: sticky; top: 16px; display: flex; flex-direction: column; gap: 10px; }
   .ex { border: 1px solid #ccc; border-radius: 4px; background: #fff; cursor: pointer; }
   .ex:hover { border-color: #888; }
@@ -39,7 +45,7 @@
   #real.on { border: 2px solid #1b98e0; background: #e3f1fb; font-weight: bold; cursor: default; }
   .ex pre { margin: 0; padding: 6px 8px; font: 12px/1.15 ui-monospace, monospace; overflow-x: auto; }
   canvas { background: #fff; border: 1px solid #ccc; }
-  #side { font: 12px ui-monospace, monospace; white-space: pre; min-width: 300px; }
+  #side { flex: 1 0 300px; font: 12px ui-monospace, monospace; white-space: pre; overflow-x: auto; }
   .k { color: #888; }
 </style></head><body>
 <div id="bar">
@@ -53,7 +59,8 @@
   <span class="k">space = play/pause · → = step</span>
 </div>
 <div id="wrap">
-  <div id="main"><canvas id="cv"></canvas><div id="side">loading Scryer…</div></div>
+  <div id="col"><canvas id="cv"></canvas><div id="below"></div></div>
+  <div id="side">loading Scryer…</div>
   <div id="inputs"><button id="real">3i.txt · real input</button></div>
 </div>
 
@@ -172,10 +179,21 @@ function next() {                   // one answer = one search step
 
 function speed() { return Math.round(Math.pow(5000, $('speed').value / 100)); }
 
-function resize() {               // the canvas gets what the side text and previews leave
-  const room = Math.min(760, $('main').clientWidth - $('side').offsetWidth - 16);
-  cell = Math.max(2, Math.floor(Math.min(room / W, (innerHeight - 90) / H)));
+// The graph gets as big as fits the window. Whatever of status and examples doesn't fit
+// beside it goes under it, examples first.
+const GAP = 16, SIDE = 300, INPUTS = 240;   // min widths, as in the CSS flex-basis
+function resize() {
+  const room = $('wrap').clientWidth, side = $('side'), inputs = $('inputs');
+  cell = Math.max(2, Math.floor(Math.min(Math.min(1140, room - 2) / W, (innerHeight - 90) / H)));
   cv.width = W * cell; cv.height = H * cell;
+  const cw = cv.width + 2;                  // with the border
+  $('col').style.width = cw + 'px';
+  const sideBeside = cw + GAP + SIDE <= room;
+  const inputsBeside = sideBeside && cw + GAP + SIDE + GAP + INPUTS <= room;
+  if (sideBeside) { if (side.parentNode !== $('wrap')) $('col').after(side); }
+  else if (side.parentNode !== $('below')) $('below').prepend(side);
+  if (inputsBeside) { if (inputs.parentNode !== $('wrap')) $('wrap').append(inputs); }
+  else if (inputs.parentNode !== $('below')) $('below').append(inputs);
 }
 
 const X = c => (c + 0.5) * cell, Y = r => (r + 0.5) * cell;
