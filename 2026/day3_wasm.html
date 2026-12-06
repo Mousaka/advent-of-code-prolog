@@ -122,10 +122,10 @@ async function load() {
 function next() {                   // one answer = one search step
   if (!it || done) return;
   const r = it.next();
-  if (r.done) { done = true; playing = false; state = null; log.push('(no more answers)'); return; }
+  if (r.done) { done = true; playing = false; log.push('(no more answers)'); return; }
   const ans = r.value;
   if (!ans?.bindings?.E) {          // a final `false` answer ends the search
-    done = true; playing = false; state = null;
+    done = true; playing = false;   // keep the last state on screen
     log.push(ans === false || ans?.type === 'false' || String(ans) === 'false'
              ? '(search finished)' : 'answer: ' + JSON.stringify(ans, (k, v) => typeof v === 'bigint' ? String(v) : v));
     return;
@@ -181,7 +181,7 @@ function draw() {
     }
   }
   $('side').textContent =
-    `status  ${done ? 'DONE' : playing ? 'running' : 'paused'}\nstates  ${states}\nfound   ${found.length}\n\n` +
+    `status  ${done ? 'DONE: ' + found.length + ' found' : playing ? 'running' : 'paused'}\nstates  ${states}\nfound   ${found.length}\n\n` +
     (state ? [0,1,2,3].map(i => {
       const [r0, r1, c0, c1] = state.slice(4*i, 4*i+4);
       return `corner ${i+1}  R ${r0}..${r1}  C ${c0}..${c1}`;
@@ -205,6 +205,8 @@ function tick(now) {
 }
 
 $('load').onclick = load;
+$('part').onchange = load;           // switching part or input restarts the search
+$('file').onchange = load;           // (text input: on Enter or leaving the field)
 $('play').onclick = () => { if (!done) playing = !playing; };
 $('step').onclick = () => { playing = false; next(); };
 addEventListener('keydown', e => {
