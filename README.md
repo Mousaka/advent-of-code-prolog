@@ -1,5 +1,5 @@
 # advent-of-code-2023-forward
-Advent of code solutions for 2023
+Advent of code solutions for 2023 and forward.
 
 ## How to run Prolog programs
 - Install [Scryer Prolog](https://github.com/mthom/scryer-prolog#installing-scryer-prolog)

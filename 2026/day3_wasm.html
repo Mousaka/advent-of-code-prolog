@@ -1,0 +1,242 @@
+<!doctype html>
+<!--
+  Day 3 search, running fully in the browser on Scryer Prolog (WASM).
+
+  Build Scryer once (see web/build-scryer.sh), then serve the repo root
+  with the Prolog file server (needs a native Scryer newer than 0.10.0):
+      ./web/build-scryer.sh
+      scryer-prolog web/serve.pl     # or ./web/watch-serve.sh to restart on edits
+      open http://localhost:8000/
+
+  The page fetches day3.pl and the chosen input file, consults day3.pl into
+  an in-browser Scryer, and pulls search events one *answer* at a time from
+  the query event(Part, Trees, E). Pausing simply means not asking for the
+  next answer.
+-->
+<html><head><meta charset="utf-8"><title>Day 3 search (WASM)</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 16px; background: #fafafa; color: #222; }
+  #bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  button, select, input { font: inherit; }
+  button { padding: 4px 12px; min-width: 70px; }
+  #wrap { display: flex; gap: 16px; align-items: flex-start; }
+  canvas { background: #fff; border: 1px solid #ccc; }
+  #side { font: 12px ui-monospace, monospace; white-space: pre; min-width: 300px; }
+  .k { color: #888; }
+</style></head><body>
+<div id="bar">
+  <strong>Day 3 · WASM</strong>
+  <select id="part"><option value="b">part b</option><option value="a">part a</option></select>
+  <input id="file" value="e35.txt" size="10">
+  <button id="load">Load</button>
+  <button id="play">Play</button>
+  <button id="step">Step</button>
+  <label>speed <input id="speed" type="range" min="0" max="100" value="30"></label>
+  <span id="rate"></span>
+  <span class="k">space = play/pause · → = step</span>
+</div>
+<div id="wrap"><canvas id="cv"></canvas><div id="side">loading Scryer…</div></div>
+
+<script type="module">
+import initScryer, { MachineBuilder } from "../web/scryer/scryer_prolog.js";
+
+// Search events as answers on backtracking:
+//   E = [0, R0,R1,C0,C1, ...]   state: bounds of the 4 corners (16 ints)
+//   E = [1, R1,C1, ..., R4,C4]  a square was found
+// Labeling mimics labeling([bisect], Vs).
+const EVENTS = `
+:- use_module(library(clpz)).
+:- use_module(library(lists)).
+
+model(a, Trees, Cs, Vs) :- square_(Trees, Cs, Vs).
+model(b, Trees, Cs, Vs) :- knight_square_(Trees, _, _, Cs, Vs).
+
+safe_event(Part, Trees, E) :-
+    catch(event(Part, Trees, E), Err, (E = [2], print_message(error, Err), write(Err), nl)).
+
+event(Part, Trees, E) :-
+    model(Part, Trees, Cs, Vs),
+    search(Vs, Cs, E).
+
+search(Vs, Cs, E) :-
+    (   maplist(corner_bounds, Cs, Bss),
+        append(Bss, Bs),
+        E = [0|Bs]
+    ;   unbound(Vs, Us),
+        branch(Us, Vs, Cs, E)
+    ).
+
+unbound([], []).
+unbound([V|Vs], Us0) :-
+    (   var(V) -> Us0 = [V|Us]
+    ;   Us0 = Us
+    ),
+    unbound(Vs, Us).
+
+branch([], _, Cs, [1|Xs]) :- append(Cs, Xs).
+branch([V|_], Vs, Cs, E) :-
+    fd_inf(V, Min),
+    fd_sup(V, Max),
+    Mid is (Min + Max) // 2,
+    (   V #=< Mid
+    ;   V #> Mid
+    ),
+    search(Vs, Cs, E).
+
+corner_bounds([R,C], [R0,R1,C0,C1]) :-
+    fd_inf(R, R0), fd_sup(R, R1),
+    fd_inf(C, C0), fd_sup(C, C1).
+`;
+
+const COLORS = ['#e4572e', '#1b98e0', '#e6a700', '#3aa655'];
+const $ = id => document.getElementById(id);
+const cv = $('cv'), g = cv.getContext('2d');
+let W = 0, H = 0, cell = 1, trees = [];
+let it = null, done = false, playing = false, budget = 0;
+let state = null, found = [], states = 0, log = [];
+
+// Answer terms from the raw wasm API look like {list: [...]}, {integer: ...}.
+const num = x => Number(x?.integer ?? x);
+const list = x => x?.list ?? (Array.isArray(x) ? x : []);
+
+await initScryer();
+console.log('scryer', await fetch('../web/scryer/VERSION').then(r => r.text(), () => '?'));
+async function load() {
+  try { if (it && !done) it.drop(); } catch {}
+  it = null; playing = false; done = false; state = null; found = []; states = 0; log = [];
+  const day3 = (await (await fetch('day3.pl')).text())
+    .replace(/^:- use_module\('\.\.\/utils\.pl'\)\.$/m, '');   // no FS in the browser
+  const text = await (await fetch($('file').value)).text();
+  const rows = text.split('\n').filter(l => l.length);
+  H = rows.length; W = rows[0].length; trees = [];
+  rows.forEach((row, r) => [...row].forEach((ch, c) => ch === '#' && trees.push([r, c])));
+  resize();
+  const machine = new MachineBuilder().build();   // fresh machine per run
+  // One consult: consulting into "user" again could replace the first text.
+  machine.consultModuleString('user',
+    ':- use_module(library(clpz)).\n:- use_module(library(lists)).\n' + day3 + '\n' + EVENTS);
+  const T = '[' + trees.map(([r, c]) => `[${r},${c}]`).join(',') + ']';
+  it = machine.runQuery(`safe_event(${$('part').value}, ${T}, E).`);   // QueryState: next() per answer
+}
+
+function next() {                   // one answer = one search step
+  if (!it || done) return;
+  const r = it.next();
+  if (r.done) { done = true; playing = false; state = null; log.push('(no more answers)'); return; }
+  const ans = r.value;
+  if (!ans?.bindings?.E) {          // a final `false` answer ends the search
+    done = true; playing = false; state = null;
+    log.push(ans === false || ans?.type === 'false' || String(ans) === 'false'
+             ? '(search finished)' : 'answer: ' + JSON.stringify(ans, (k, v) => typeof v === 'bigint' ? String(v) : v));
+    return;
+  }
+  const e = list(ans.bindings.E).map(num);
+  if (e[0] === 2) { done = true; playing = false; log.push('Prolog error: ' + (ans.stdout || '?')); console.log(ans); return; }
+  log.push((e[0] ? 'F ' : 'S ') + e.slice(1).join(' '));
+  if (log.length > 14) log.shift();
+  if (e[0] === 0) { state = e.slice(1); states++; }
+  else found.push(e.slice(1));
+}
+
+function speed() { return Math.round(Math.pow(5000, $('speed').value / 100)); }
+
+function resize() {
+  cell = Math.max(2, Math.floor(Math.min(760 / W, (innerHeight - 90) / H)));
+  cv.width = W * cell; cv.height = H * cell;
+}
+
+const X = c => (c + 0.5) * cell, Y = r => (r + 0.5) * cell;
+
+function poly(n, color, width) {
+  g.strokeStyle = color; g.lineWidth = width; g.beginPath();
+  for (let i = 0; i < 4; i++) g[i ? 'lineTo' : 'moveTo'](X(n[2*i+1]), Y(n[2*i]));
+  g.closePath(); g.stroke();
+}
+
+function draw() {
+  g.clearRect(0, 0, cv.width, cv.height);
+  if (W && W <= 40) {
+    g.strokeStyle = '#eee'; g.lineWidth = 1;
+    for (let i = 0; i <= W; i++) { g.beginPath(); g.moveTo(i*cell, 0); g.lineTo(i*cell, H*cell); g.stroke(); }
+    for (let i = 0; i <= H; i++) { g.beginPath(); g.moveTo(0, i*cell); g.lineTo(W*cell, i*cell); g.stroke(); }
+  }
+  if (state) for (let i = 0; i < 4; i++) {
+    const [r0, r1, c0, c1] = state.slice(4*i, 4*i+4);
+    g.fillStyle = COLORS[i] + '22'; g.strokeStyle = COLORS[i]; g.lineWidth = 1.5;
+    g.fillRect(c0*cell, r0*cell, (c1-c0+1)*cell, (r1-r0+1)*cell);
+    g.strokeRect(c0*cell + 1, r0*cell + 1, (c1-c0+1)*cell - 2, (r1-r0+1)*cell - 2);
+  }
+  found.forEach((f, i) => {
+    const newest = i === found.length - 1 && !done;
+    poly(f, newest ? '#c00' : done ? '#c00000aa' : '#c0000055',
+         newest ? Math.max(2, cell/6) : done ? Math.max(1.5, cell/12) : 1);
+  });
+  g.fillStyle = '#222';
+  const rad = Math.max(1, cell * 0.25);
+  for (const [r, c] of trees) { g.beginPath(); g.arc(X(c), Y(r), rad, 0, 7); g.fill(); }
+  if (state) for (let i = 0; i < 4; i++) {
+    const [r0, r1, c0, c1] = state.slice(4*i, 4*i+4);
+    if (r0 === r1 && c0 === c1) {
+      g.fillStyle = COLORS[i]; g.beginPath(); g.arc(X(c0), Y(r0), Math.max(2, cell*0.4), 0, 7); g.fill();
+    }
+  }
+  $('side').textContent =
+    `status  ${done ? 'DONE' : playing ? 'running' : 'paused'}\nstates  ${states}\nfound   ${found.length}\n\n` +
+    (state ? [0,1,2,3].map(i => {
+      const [r0, r1, c0, c1] = state.slice(4*i, 4*i+4);
+      return `corner ${i+1}  R ${r0}..${r1}  C ${c0}..${c1}`;
+    }).join('\n') : '') +
+    '\n\nlast events:\n' + log.join('\n');
+  $('play').textContent = playing ? 'Pause' : 'Play';
+  $('rate').textContent = speed() + ' ev/s';
+}
+
+let last = performance.now();
+function tick(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (playing) {
+    budget += speed() * dt;
+    const t0 = performance.now();    // keep the page responsive
+    while (budget >= 1 && !done && performance.now() - t0 < 12) { next(); budget--; }
+    if (performance.now() - t0 >= 12) budget = Math.min(budget, speed() * 0.1);
+  }
+  draw();
+  requestAnimationFrame(tick);
+}
+
+$('load').onclick = load;
+$('play').onclick = () => { if (!done) playing = !playing; };
+$('step').onclick = () => { playing = false; next(); };
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;
+  if (e.key === ' ') { e.preventDefault(); if (!done) playing = !playing; }
+  if (e.key === 'ArrowRight' || e.key === 'n') { playing = false; next(); }
+});
+addEventListener('resize', () => W && resize());
+
+// Live reload (needs web/serve.pl, which answers GET /__mtime/<file>).
+// This page changed: reload it. day3.pl or the input changed: run load() again.
+const dir = location.pathname.replace(/[^/]*$/, '');          // "/2026/"
+const mtime = f => fetch('/__mtime' + (f.startsWith('/') ? f : dir + f))
+  .then(r => r.ok ? r.text() : null, () => null);
+const seen = {};
+async function changed(f) {
+  const t = await mtime(f);
+  if (t === null) return false;                    // missing, or server restarting
+  const was = seen[f]; seen[f] = t;
+  return was !== undefined && was !== t;
+}
+let polling = false;                               // a slow load() must not overlap
+setInterval(async () => {
+  if (polling) return;
+  polling = true;
+  try {
+    if (await changed(location.pathname)) return location.reload();
+    const a = await changed('day3.pl'), b = await changed($('file').value);
+    if (a || b) { await load(); log.push('(reloaded: ' + (a ? 'day3.pl' : $('file').value) + ' changed)'); }
+  } finally { polling = false; }
+}, 500);
+
+await load();
+requestAnimationFrame(tick);
+</script></body></html>
