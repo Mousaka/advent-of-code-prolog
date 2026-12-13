@@ -3,7 +3,7 @@
    Run from the repo root (files are served relative to the current directory):
        scryer-prolog web/serve.pl            % port 8000
        scryer-prolog web/serve.pl -- 8080    % other port
-   then open http://localhost:8000/  (redirects to the day 3 page).
+   then open http://localhost:8000/  (redirects to the start page, web/index.html).
 
    Needs a Scryer newer than 0.10.0: the 0.10.0 HTTP server never answers.
 
@@ -31,8 +31,8 @@ args_port([], 8000).
 args_port([A|_], Port) :- number_chars(Port, A).
 
 serve(Listener) :-
-    '$http_accept'(Listener, Method, Path, _Headers, _Query, _Body, Handle),
-    respond(Method, Path, Handle, Code),
+    '$http_accept'(Listener, Method, Path, Headers, _Query, _Body, Handle),
+    respond(Method, Path, Headers, Handle, Code),
     log_request(Path, Code, Method),
     serve(Listener).
 
@@ -43,10 +43,11 @@ log_request(Path, Code, Method) :-
     ).
 
 % Path is the request path as chars, e.g. "/2026/3_wasm.html".
-respond(Method, Path, Handle, Code) :-
+% Headers are the request headers as terms, e.g. 'if-none-match'("...").
+respond(Method, Path, Headers, Handle, Code) :-
     (   Method == get, Path = "/"
     ->  Code = 307,
-        '$http_answer'(Handle, Code, [location("/2026/3_wasm.html")], Out),
+        '$http_answer'(Handle, Code, [location("/web/index.html")], Out),
         close(Out)
     ;   % Live reload: GET /__mtime/2026/3.pl answers that file's
         % modification time (whole seconds) as text. Pages poll it.
@@ -56,19 +57,40 @@ respond(Method, Path, Handle, Code) :-
         '$http_answer'(Handle, Code, ['content-type'("text/plain"), 'cache-control'("no-store")], Out),
         format(Out, "~q", [T]),
         close(Out)
-    ;   Method == get, Path = ['/'|File], File = [_|_], safe(File), file_exists(File)
-    ->  Code = 200,
-        extension(File, Ext),
-        content_type(Ext, Type),
-        '$http_answer'(Handle, Code, ['content-type'(Type), 'cache-control'("no-cache")], Out),
-        setup_call_cleanup(open(File, read, In, [type(binary)]),
-                           copy_bytes(In, Out),
-                           (close(In), close(Out)))
+    ;   % Files. "no-cache" makes the browser ask every time, and the ETag lets
+        % us answer 304 (no body) when its copy is current. Without it, every
+        % page load sent the 4 MB Scryer .wasm again (~1.5 s).
+        Method == get, Path = ['/'|File], File = [_|_], safe(File), file_exists(File)
+    ->  etag(File, ETag),
+        (   member('if-none-match'(ETag), Headers)
+        ->  Code = 304,
+            '$http_answer'(Handle, Code, [etag(ETag), 'cache-control'("no-cache")], Out),
+            close(Out)
+        ;   Code = 200,
+            extension(File, Ext),
+            content_type(Ext, Type),
+            '$http_answer'(Handle, Code, ['content-type'(Type), 'cache-control'("no-cache"),
+                                          etag(ETag)], Out),
+            setup_call_cleanup(open(File, read, In, [type(binary)]),
+                               copy_bytes(In, Out),
+                               (close(In), close(Out)))
+        )
     ;   Code = 404,
         '$http_answer'(Handle, Code, ['content-type'("text/plain")], Out),
         format(Out, "Not Found", []),
         close(Out)
     ).
+
+% The modification time is in whole seconds; the size also catches most
+% edits made within the same second.
+etag(File, ETag) :-
+    file_modification_time(File, T),           % a date: ['Y'="2026", m="12", ...]
+    file_size(File, Size),
+    maplist(time_field(T), ['Y',m,d,'H','M','S'], Fs),
+    append(Fs, Stamp),
+    phrase(format_("\"~s-~d\"", [Stamp, Size]), ETag).
+
+time_field(T, K, V) :- memberchk(K=V, T).
 
 copy_bytes(In, Out) :-
     get_byte(In, B),

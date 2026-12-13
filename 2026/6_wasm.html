@@ -1,0 +1,520 @@
+<!doctype html>
+<!--
+  Day 6 straight walks, running fully in the browser on Scryer Prolog (WASM).
+
+  Build Scryer once (see web/build-scryer.sh), then serve the repo root
+  with the Prolog file server (needs a native Scryer newer than 0.10.0):
+      ./web/build-scryer.sh
+      scryer-prolog web/serve.pl     # or ./web/watch-serve.sh to restart on edits
+      open http://localhost:8000/2026/6_wasm.html
+
+  The page fetches 6.pl and the chosen input file, consults 6.pl into an
+  in-browser Scryer, and pulls walk events one *answer* at a time from the
+  query viz_safe_event(Edges, E). The walk reuses corners/3, aheads/4 and swap/2
+  from 6.pl; the rest of s(a, _) is mirrored below, with an event at each step.
+  The graph has no coordinates, so the page lays it out as a grid itself
+  (BFS distances from two corners).
+-->
+<html><head><meta charset="utf-8"><title>Day 6 straight walks (WASM)</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 16px; background: #fafafa; color: #222; }
+  #bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  button, select, input { font: inherit; }
+  button { padding: 4px 12px; min-width: 70px; }
+  #wrap { display: flex; gap: 16px; align-items: flex-start; }
+  #col { flex: none; display: flex; flex-direction: column; gap: 16px; }
+  #below { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+  #below:empty { display: none; }
+  #cv { display: block; }
+  #inputs { flex: 1 0 240px; max-height: calc(100vh - 70px); overflow-y: auto;
+            position: sticky; top: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .ex { border: 1px solid #ccc; border-radius: 4px; background: #fff; cursor: pointer; }
+  .ex:hover { border-color: #888; }
+  .ex.on { border: 2px solid #1b98e0; cursor: default; }
+  .ex .name { font: 12px ui-monospace, monospace; padding: 3px 8px; border-bottom: 1px solid #ddd;
+              background: #f2f2f2; border-radius: 4px 4px 0 0; display: flex; align-items: center; }
+  .ex .reset { margin-left: auto; min-width: 0; padding: 0 6px; font: 11px system-ui, sans-serif;
+               cursor: pointer; }
+  .ex.on pre { cursor: text; }
+  .ex pre:focus { outline: 2px solid #e6a700; outline-offset: -2px; background: #fffbea; }
+  .ex.on .name { background: #e3f1fb; font-weight: bold; }
+  #btns { position: sticky; top: 0; z-index: 1; display: flex; flex-direction: column; gap: 6px;
+          background: #fafafa; }
+  #btns button { padding: 6px; border: 1px solid #ccc; border-radius: 4px; background: #fff;
+                 cursor: pointer; font: 12px ui-monospace, monospace; }
+  #btns button:hover { border-color: #888; }
+  #real.on { border: 2px solid #1b98e0; background: #e3f1fb; font-weight: bold; cursor: default; }
+  .ex pre { margin: 0; padding: 6px 8px; font: 12px/1.15 ui-monospace, monospace; overflow-x: auto;
+            max-height: 240px; }
+  canvas { background: #fff; border: 1px solid #ccc; }
+  #side { flex: 1 0 300px; font: 12px ui-monospace, monospace; white-space: pre; overflow-x: auto; }
+  .k { color: #888; }
+</style></head><body>
+<div id="bar">
+  <strong>Day 6 · WASM</strong>
+  <button id="load">Load</button>
+  <button id="play">Play</button>
+  <button id="step">Step</button>
+  <label>speed <input id="speed" type="range" min="0" max="100" value="20"></label>
+  <span id="rate"></span>
+  <span class="k">space = play/pause · → = step</span>
+</div>
+<div id="wrap">
+  <div id="col"><canvas id="cv"></canvas><div id="below"></div></div>
+  <div id="side">loading Scryer…</div>
+  <div id="inputs"><div id="btns"><button id="real">6i.txt · real input</button>
+    <button id="custom">+ custom example</button></div></div>
+</div>
+
+<script type="module">
+import initScryer, { MachineBuilder } from "../web/scryer/scryer_prolog.js";
+
+// Walk events as answers on backtracking:
+//   [0, A, B, C]                 start corner A, walk 1 heads for B (C is the other edge)
+//   [1, K, Prev, Cur, Rev, Ts]   walk K stands on Cur, came from Prev; Rev = path so far
+//                                reversed (from Prev back); Ts = [[X, Common], ...] for
+//                                each neighbour X of Cur: Common = X's neighbours shared
+//                                with Prev. Exactly one in common = straight ahead.
+//   [2, K, Path]                 walk K hit the boundary
+//   [3, Mid, El, ElMinus, ElPlus, In]  turn at the middle El of walk 1, inwards to In
+//   [4, Mid, Ans]                the answer: element Mid of walk 2
+//   [9]                          a Prolog error
+const EVENTS = `
+viz_safe_event(Edges, E) :-
+    catch(viz_event(Edges, E), Err, (E = [9], write(Err), nl)).
+
+viz_event(Edges, E) :-
+    maplist(swap, Edges, Swapped),
+    append(Swapped, Edges, All),
+    sort(All, Sorted),
+    group_pairs_by_key(Sorted, Grouped),
+    corners(Grouped, [A-[B,C]|_], _),
+    ord_list_to_assoc(Grouped, G),
+    (   E = [0, A, B, C]
+    ;   viz_walk(1, A, B, G, [A], viz_turn(G), E)
+    ).
+
+% Like straight/4, but yields an event per step and calls Cont with the path at the end.
+viz_walk(K, Prev, Cur, G, Rev, Cont, E) :-
+    get_assoc(Prev, G, Ps),
+    get_assoc(Cur, G, Ns),
+    maplist(viz_common(Ps, G), Ns, Ts),
+    aheads(Ns, Ps, G, As),
+    (   E = [1, K, Prev, Cur, Rev, Ts]
+    ;   viz_walk_(As, K, Cur, G, [Cur|Rev], Cont, E)
+    ).
+
+viz_common(Ps, G, X, [X, Common]) :-
+    get_assoc(X, G, Xns),
+    ord_intersection(Xns, Ps, Common).
+
+viz_walk_([], K, _, _, Rev, Cont, E) :-
+    reverse(Rev, Path),
+    (   E = [2, K, Path]
+    ;   call(Cont, Path, E)
+    ).
+viz_walk_([N], K, Cur, G, Rev, Cont, E) :-
+    viz_walk(K, Cur, N, G, Rev, Cont, E).
+
+viz_turn(G, Path, E) :-
+    length(Path, L),
+    Mid is L div 2 + 1,
+    MidPlus is Mid + 1,
+    MidMinus is Mid - 1,
+    nth1(Mid, Path, El),
+    nth1(MidPlus, Path, ElPlus),
+    nth1(MidMinus, Path, ElMinus),
+    get_assoc(El, G, ElValues),
+    list_to_ord_set([ElMinus, ElPlus], Side),
+    ord_subtract(ElValues, Side, [In]),
+    (   E = [3, Mid, El, ElMinus, ElPlus, In]
+    ;   viz_walk(2, El, In, G, [El], viz_answer(Mid), E)
+    ).
+
+viz_answer(Mid, Path2, [4, Mid, Ans]) :-
+    nth1(Mid, Path2, Ans).
+`;
+
+const C1 = '#1b98e0', C2 = '#e4572e', OK = '#3aa655', NO = '#bbb', TURN = '#8e44ad';
+const $ = id => document.getElementById(id);
+const cv = $('cv'), g = cv.getContext('2d');
+let W = 0, H = 0, cell = 1;
+let adj = new Map(), pos = new Map(), edges = [];   // graph and its layout: id -> [row, col]
+let it = null, done = false, playing = false, budget = 0;
+let machine = null;                 // keep it referenced: the QueryState doesn't, and if GC
+                                    // frees the Machine mid-query, the query panics at its end
+let corner = null, walk = null, paths = [null, null], turn = null, answer = null;
+let events = 0, log = [];
+const REAL = '6i.txt';
+let file = REAL;                    // the input in use: a click on a preview changes it
+const examples = [];                // { f, box, pre, orig, text }: text may be edited in the page
+
+// Answer terms from the raw wasm API look like {list: [...]}, {integer: ...}.
+const term = x => x?.list ? x.list.map(term) : Array.isArray(x) ? x.map(term)
+                : x?.atom === '[]' ? [] : Number(x?.integer ?? x);
+
+// "X-Y,Z" lines, as lamp//1 reads them: edges X-Y and X-Z. Bad lines are skipped.
+function parse(text) {
+  const es = [];
+  for (const line of text.split('\n')) {
+    const m = line.trim().match(/^(\d+)-(\d+(?:,\d+)*)$/);
+    if (m) for (const y of m[2].split(',')) es.push([+m[1], +y]);
+  }
+  return es;
+}
+
+function bfs(src) {
+  const d = new Map([[src, 0]]), q = [src];
+  for (let i = 0; i < q.length; i++)
+    for (const n of adj.get(q[i])) if (!d.has(n)) { d.set(n, d.get(q[i]) + 1); q.push(n); }
+  return d;
+}
+
+// Grid layout: with A the top-left corner and Z the corner at the end of A's first
+// edge, dist(A) = r + c and dist(Z) = r + (w - c), w = dist(A, Z). Anything that
+// doesn't come out as a grid (custom examples) is put on a circle instead.
+function layout() {
+  pos = new Map(); W = H = 1;
+  const ids = [...adj.keys()].sort((a, b) => a - b);
+  if (!ids.length) return;
+  const cs = ids.filter(n => adj.get(n).size === 2);
+  if (cs.length >= 2) {
+    const a = cs[0], b = Math.min(...adj.get(a)), dA = bfs(a);
+    let best = null;
+    for (const z of cs.slice(1)) {
+      const dz = bfs(z);
+      if (dz.get(b) === dz.get(a) - 1 && (!best || dA.get(z) < best.w)) best = { w: dA.get(z), dz };
+    }
+    if (best) {
+      const seen = new Set(); let ok = true;
+      for (const n of ids) {
+        const p = dA.get(n), q = best.dz.get(n);
+        const c = (p - q + best.w) / 2, r = (p + q - best.w) / 2;
+        if (p === undefined || q === undefined || !Number.isInteger(c) || r < 0 || c < 0 ||
+            c > best.w || seen.has(r + ',' + c)) { ok = false; break; }
+        seen.add(r + ',' + c); pos.set(n, [r, c]);
+        W = Math.max(W, c + 1); H = Math.max(H, r + 1);
+      }
+      if (ok) return;
+    }
+  }
+  pos = new Map(); const k = Math.max(4, Math.ceil(Math.sqrt(ids.length) * 2)), R = (k - 1) / 2;
+  ids.forEach((n, i) => {
+    const t = 2 * Math.PI * i / ids.length;
+    pos.set(n, [R - R * Math.cos(t), R + R * Math.sin(t)]);
+  });
+  W = H = k;
+}
+
+await initScryer();
+console.log('scryer', await fetch('../web/scryer/VERSION').then(r => r.text(), () => '?'));
+// Loads run one after another; play/step wait for a pending one (e.g. from an edit).
+let pending = Promise.resolve();
+function load() { return pending = pending.then(load_, load_); }
+async function load_() {
+  try { if (it && !done) it.drop(); } catch {}
+  it = null; playing = false; done = false;
+  corner = walk = turn = answer = null; paths = [null, null]; events = 0; log = [];
+  const day6 = (await (await fetch('6.pl')).text())
+    .replace(/^:- use_module\('\.\.\/utils\.pl'\)\.$/m, '');   // no FS in the browser
+  const ex = examples.find(e => e.f === file);   // an example: use its (maybe edited) text
+  const text = ex ? ex.text : await (await fetch(file)).text();
+  const es = parse(text);
+  adj = new Map(); edges = [];
+  const add = (x, y) => { if (!adj.has(x)) adj.set(x, new Set()); adj.get(x).add(y); };
+  for (const [x, y] of es) if (x !== y) { add(x, y); add(y, x); }
+  for (const [x, ns] of adj) for (const y of ns) if (x < y) edges.push([x, y]);
+  layout();
+  resize();
+  machine = new MachineBuilder().build();   // fresh machine per run
+  // One consult: consulting into "user" again could replace the first text.
+  // The newlines matter: 6.pl may end in a comment without one.
+  machine.consultModuleString('user',
+    ':- use_module(library(lists)).\n' + day6 + '\n' + EVENTS);
+  const T = '[' + es.map(([x, y]) => `${x}-${y}`).join(',') + ']';
+  it = machine.runQuery(`viz_safe_event(${T}, E).`);   // QueryState: next() per answer
+}
+
+function next() {                   // one answer = one walk event
+  if (!it || done) return;
+  let r;
+  try { r = it.next(); }
+  catch (err) {                     // a WASM crash ends this run, not the whole page
+    done = true; playing = false; log.push('Scryer crashed: ' + err); console.error(err); return;
+  }
+  if (r.done) { done = true; playing = false; log.push('(no more answers)'); return; }
+  const ans = r.value;
+  if (!ans?.bindings?.E) {          // a final `false` answer ends the run
+    done = true; playing = false;
+    log.push(ans === false || ans?.type === 'false' || String(ans) === 'false'
+             ? (answer ? '(done)' : '(failed: no answer)')
+             : 'answer: ' + JSON.stringify(ans, (k, v) => typeof v === 'bigint' ? String(v) : v));
+    return;
+  }
+  const e = term(ans.bindings.E);
+  events++;
+  switch (e[0]) {
+    case 0: corner = { a: e[1], b: e[2], c: e[3] };
+            log.push(`corner ${e[1]}, walk towards ${e[2]}`); break;
+    case 1: { const [, k, prev, cur, rev, ts] = e;
+              walk = { k, prev, cur, ts };
+              paths[k - 1] = [...rev].reverse().concat([cur]);
+              const ahead = ts.filter(([, cm]) => cm.length === 1).map(([x]) => x);
+              log.push(`walk ${k}: ${prev} → ${cur}` + (ahead.length ? `, ahead ${ahead.join(',')}` : ', edge'));
+              break; }
+    case 2: paths[e[1] - 1] = e[2]; walk = null;
+            log.push(`walk ${e[1]} done: ${e[2].length} nodes`); break;
+    case 3: turn = { mid: e[1], el: e[2], minus: e[3], plus: e[4], in: e[5] };
+            log.push(`turn at #${e[1]} = ${e[2]}, inwards to ${e[5]}`); break;
+    case 4: answer = { mid: e[1], node: e[2] }; walk = null;
+            log.push(`ANSWER #${e[1]} of walk 2 = ${e[2]}`); break;
+    default: done = true; playing = false; log.push('Prolog error: ' + (ans.stdout || '?')); console.log(ans);
+  }
+  if (log.length > 14) log.shift();
+}
+
+function speed() { return Math.round(Math.pow(5000, $('speed').value / 100)); }
+
+// The graph gets as big as fits the window. Whatever of status and examples doesn't fit
+// beside it goes under it, examples first.
+const GAP = 16, SIDE = 300, INPUTS = 240;   // min widths, as in the CSS flex-basis
+function resize() {
+  const room = $('wrap').clientWidth, side = $('side'), inputs = $('inputs');
+  cell = Math.max(4, Math.min(90, Math.floor(Math.min(Math.min(1140, room - 2) / W, (innerHeight - 90) / H))));
+  cv.width = W * cell; cv.height = H * cell;
+  const cw = cv.width + 2;                  // with the border
+  $('col').style.width = cw + 'px';
+  const sideBeside = cw + GAP + SIDE <= room;
+  const inputsBeside = sideBeside && cw + GAP + SIDE + GAP + INPUTS <= room;
+  if (sideBeside) { if (side.parentNode !== $('wrap')) $('col').after(side); }
+  else if (side.parentNode !== $('below')) $('below').prepend(side);
+  if (inputsBeside) { if (inputs.parentNode !== $('wrap')) $('wrap').append(inputs); }
+  else if (inputs.parentNode !== $('below')) $('below').append(inputs);
+}
+
+const XY = n => { const [r, c] = pos.get(n) ?? [-1, -1]; return [(c + 0.5) * cell, (r + 0.5) * cell]; };
+
+function line(a, b, color, width) {
+  const [x1, y1] = XY(a), [x2, y2] = XY(b);
+  g.strokeStyle = color; g.lineWidth = width; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+}
+function path(p, color, width) {
+  if (!p || p.length < 2) return;
+  g.strokeStyle = color; g.lineWidth = width; g.lineCap = g.lineJoin = 'round'; g.beginPath();
+  p.forEach((n, i) => g[i ? 'lineTo' : 'moveTo'](...XY(n))); g.stroke();
+}
+function dot(n, r, fill, stroke, width = 2) {
+  const [x, y] = XY(n);
+  g.beginPath(); g.arc(x, y, r, 0, 7);
+  if (fill) { g.fillStyle = fill; g.fill(); }
+  if (stroke) { g.strokeStyle = stroke; g.lineWidth = width; g.stroke(); }
+}
+function arrow(a, b, color, width) {
+  const [x1, y1] = XY(a), [x2, y2] = XY(b), t = Math.atan2(y2 - y1, x2 - x1), h = Math.max(5, cell * 0.3);
+  const ex = x2 - Math.cos(t) * cell * 0.3, ey = y2 - Math.sin(t) * cell * 0.3;
+  g.strokeStyle = g.fillStyle = color; g.lineWidth = width;
+  g.beginPath(); g.moveTo(x1, y1); g.lineTo(ex, ey); g.stroke();
+  g.beginPath(); g.moveTo(ex, ey);
+  g.lineTo(ex - h * Math.cos(t - 0.45), ey - h * Math.sin(t - 0.45));
+  g.lineTo(ex - h * Math.cos(t + 0.45), ey - h * Math.sin(t + 0.45)); g.closePath(); g.fill();
+}
+function label(n, color = '#222') {
+  const [x, y] = XY(n), fs = Math.max(9, Math.min(16, cell * 0.32));
+  const top = y - cell * 0.22 < fs;          // no room above: put it below
+  g.font = `${fs}px ui-monospace, monospace`; g.textAlign = 'center'; g.textBaseline = top ? 'top' : 'bottom';
+  const ty = top ? y + cell * 0.22 : y - cell * 0.22;
+  g.lineWidth = 3; g.strokeStyle = '#fff'; g.strokeText(n, x, ty);
+  g.fillStyle = color; g.fillText(n, x, ty);
+}
+
+function draw() {
+  g.clearRect(0, 0, cv.width, cv.height);
+  for (const [x, y] of edges) line(x, y, '#e2e2e2', 1);
+  const rad = Math.max(1.5, cell * 0.12);
+  for (const n of adj.keys()) dot(n, rad, '#999');
+  const wide = Math.max(2, cell / 4);
+  path(paths[0], C1 + (turn ? '88' : ''), wide);
+  path(paths[1], C2, wide);
+  const labels = new Map();               // node -> colour; the highlighted nodes get labels
+  if (corner) { dot(corner.a, Math.max(4, cell * 0.35), null, '#222', 2); labels.set(corner.a, '#222'); }
+  if (turn) {
+    for (const n of [turn.minus, turn.plus]) { dot(n, Math.max(3, cell * 0.22), null, TURN); labels.set(n, TURN); }
+    dot(turn.el, Math.max(4, cell * 0.38), null, TURN, 3); labels.set(turn.el, TURN);
+    if (!paths[1] || paths[1].length < 2) arrow(turn.el, turn.in, TURN, Math.max(2, cell / 8));
+  }
+  if (walk) {
+    const color = walk.k === 1 ? C1 : C2;
+    for (const [x, cm] of walk.ts) {     // the candidates from Cur, and what they share with Prev
+      const straight = cm.length === 1;
+      line(walk.cur, x, straight ? OK : NO, Math.max(1.5, cell / 10));
+      dot(x, Math.max(3, cell * 0.25), straight ? OK : '#fff', straight ? OK : NO, 2);
+      labels.set(x, straight ? OK : '#999');
+      if (!straight && x !== walk.prev) for (const s of cm) if (s !== walk.cur) dot(s, Math.max(2, cell * 0.15), null, '#e6a700', 2);
+    }
+    dot(walk.prev, Math.max(3, cell * 0.25), '#fff', color, 3); labels.set(walk.prev, color);
+    dot(walk.cur, Math.max(4, cell * 0.3), color); labels.set(walk.cur, color);
+  }
+  if (answer) { dot(answer.node, Math.max(6, cell * 0.45), '#c00'); labels.set(answer.node, '#c00'); }
+  if (cell >= 40) for (const n of adj.keys()) if (!labels.has(n)) label(n, '#999');
+  for (const [n, c] of labels) label(n, c);
+
+  const ts = walk ? walk.ts.map(([x, cm]) =>
+    `  ${String(x).padStart(5)}  shares {${cm.join(',')}} with ${walk.prev}` +
+    (cm.length === 1 ? '  → straight ahead' : x === walk.prev ? '  (back)' : '  (sideways)')).join('\n') : '';
+  $('side').textContent =
+    `status  ${done ? 'DONE' : playing ? 'running' : 'paused'}\nevents  ${events}\n` +
+    `graph   ${adj.size} nodes, ${edges.length} edges${pos.size && W * H >= adj.size && H > 1 ? `, ${H}×${W}` : ''}\n\n` +
+    (corner ? `corner  ${corner.a} (edges to ${corner.b}, ${corner.c})\n` : '') +
+    (paths[0] ? `walk 1  ${paths[0].length} nodes\n` : '') +
+    (turn ? `turn    #${turn.mid} = ${turn.el}, between ${turn.minus} and ${turn.plus}, in to ${turn.in}\n` : '') +
+    (paths[1] ? `walk 2  ${paths[1].length} nodes\n` : '') +
+    (answer ? `ANSWER  #${answer.mid} of walk 2 = ${answer.node}\n` : '') +
+    (walk ? `\nwalk ${walk.k}: from ${walk.prev} at ${walk.cur}, neighbours:\n${ts}\n` : '') +
+    '\nlast events:\n' + log.join('\n');
+  $('play').textContent = playing ? 'Pause' : 'Play';
+  $('rate').textContent = speed() + ' ev/s';
+}
+
+let last = performance.now();
+function tick(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (playing) {
+    budget += speed() * dt;
+    const t0 = performance.now();    // keep the page responsive
+    while (budget >= 1 && !done && performance.now() - t0 < 12) { next(); budget--; }
+    if (performance.now() - t0 >= 12) budget = Math.min(budget, speed() * 0.1);
+  }
+  draw();
+  requestAnimationFrame(tick);
+}
+
+$('load').onclick = load;
+// Play after the end (DONE, error, crash) starts the run over.
+async function play() {
+  await pending;
+  if (done || !it) { await load(); playing = true; }
+  else playing = !playing;
+}
+$('play').onclick = play;
+// Step after the end starts the run over, paused before the first step.
+async function step() {
+  playing = false;
+  await pending;
+  if (done || !it) await load();
+  else next();
+}
+$('step').onclick = step;
+addEventListener('keydown', e => {
+  if (e.target.isContentEditable) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (e.key === ' ') { e.preventDefault(); play(); }
+  if (e.key === 'ArrowRight' || e.key === 'n') step();
+});
+addEventListener('resize', () => W && resize());
+
+// Example inputs 6e.txt, 6e2.txt, 6e3.txt, ... (until one is missing), shown as
+// previews on the right. Clicking one makes it the input and moves it to the top.
+// Clicking the one in use edits its text; leaving the edit (click elsewhere, Escape)
+// reruns with it. Edits live only in this page; "reset" restores the file's text.
+// "+ custom example" adds an empty one on top, in edit mode; "remove" drops it.
+const norm = t => t.replace(/\n*$/, '\n');
+const edited = ex => norm(ex.text) !== norm(ex.orig);
+function setText(ex, t) {
+  ex.text = t; ex.pre.textContent = t;
+  if (!ex.custom) ex.box.querySelector('.reset').hidden = !edited(ex);
+}
+function addExample(f, orig, custom) {
+  const box = document.createElement('div');
+  box.className = 'ex';
+  box.innerHTML = '<div class="name"><span></span><button class="reset"></button></div><pre></pre>';
+  box.querySelector('span').textContent = f;
+  const pre = box.querySelector('pre'), btn = box.querySelector('.reset');
+  const ex = { f, box, pre, orig: '', text: '', custom };
+  setText(ex, ex.orig = orig);
+  box.onclick = () => {
+    if (f !== file) { file = f; showInputs(); load(); }
+    else if (document.activeElement !== pre) pre.focus();   // e.g. a click on the name
+  };
+  pre.onblur = () => {               // leaving edit mode: rerun if the text changed
+    const t = norm(pre.innerText);
+    if (t === norm(ex.text)) return;
+    setText(ex, t);
+    if (f === file) load();
+  };
+  if (custom) {                      // no file to reset to: remove it instead
+    btn.textContent = 'remove'; btn.title = 'remove this example'; btn.hidden = false;
+    btn.onclick = e => {
+      e.stopPropagation();
+      examples.splice(examples.indexOf(ex), 1); box.remove();
+      if (f === file) { file = examples[0]?.f ?? REAL; showInputs(); load(); }
+    };
+  } else {
+    btn.textContent = 'reset'; btn.title = "restore the file's text";
+    btn.onclick = e => {
+      e.stopPropagation();           // don't select or edit the box
+      setText(ex, ex.orig);
+      if (f === file) load();
+    };
+  }
+  return ex;
+}
+for (let n = 1; ; n++) {
+  const f = n === 1 ? '6e.txt' : `6e${n}.txt`;
+  const r = await fetch(f).catch(() => null);
+  if (!r?.ok) break;
+  examples.push(addExample(f, await r.text(), false));
+}
+let customs = 0;
+$('custom').onclick = () => {        // newest custom first, selected and in edit mode
+  const ex = addExample(`custom ${++customs}`, '', true);
+  examples.unshift(ex);
+  file = ex.f; showInputs(); load();
+  ex.pre.focus();
+};
+// The real input is a button that stays at the top of the column.
+$('real').onclick = () => { if (file !== REAL) { file = REAL; showInputs(); load(); } };
+function showInputs() {            // the one in use first, the rest in file order
+  $('real').classList.toggle('on', file === REAL);
+  const order = [...examples].sort((x, y) => (y.f === file) - (x.f === file));
+  for (const { f, box, pre } of order) {
+    box.classList.toggle('on', f === file);
+    pre.contentEditable = f === file ? 'plaintext-only' : 'false';
+    $('inputs').append(box);
+  }
+  $('inputs').scrollTop = 0;
+}
+showInputs();
+
+// Live reload (needs web/serve.pl, which answers GET /__mtime/<file>).
+// This page changed: reload it. 6.pl or the input changed: run load() again.
+const dir = location.pathname.replace(/[^/]*$/, '');          // "/2026/"
+const mtime = f => fetch('/__mtime' + (f.startsWith('/') ? f : dir + f))
+  .then(r => r.ok ? r.text() : null, () => null);
+const seen = {};
+async function changed(f) {
+  const t = await mtime(f);
+  if (t === null) return false;                    // missing, or server restarting
+  const was = seen[f]; seen[f] = t;
+  return was !== undefined && was !== t;
+}
+let polling = false;                               // a slow load() must not overlap
+setInterval(async () => {
+  if (polling) return;
+  polling = true;
+  try {
+    if (await changed(location.pathname)) return location.reload();
+    const a = await changed('6.pl');
+    let b = false;
+    for (const ex of examples) if (!ex.custom && await changed(ex.f)) {   // refresh the preview
+      const keep = edited(ex) || document.activeElement === ex.pre;   // unless edited here
+      ex.orig = await (await fetch(ex.f)).text();
+      if (keep) setText(ex, ex.text);
+      else { setText(ex, ex.orig); if (ex.f === file) b = true; }
+    }
+    if (file === REAL && await changed(REAL)) b = true;
+    if (a || b) { await load(); log.push('(reloaded: ' + (a ? '6.pl' : file) + ' changed)'); }
+  } finally { polling = false; }
+}, 500);
+
+await load();
+requestAnimationFrame(tick);
+</script></body></html>

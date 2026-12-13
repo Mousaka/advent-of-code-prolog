@@ -1,0 +1,35 @@
+<!doctype html>
+<!--
+  Start page: one box per visualizer, with a thumbnail. web/serve.pl redirects / here.
+  Thumbnails are screenshots of each page's canvas, in web/thumbs/.
+-->
+<html><head><meta charset="utf-8"><title>Advent of Code · Prolog visualizers</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 24px; background: #fafafa; color: #222; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.k { color: #888; margin: 0 0 20px; }
+  #days { display: flex; flex-wrap: wrap; gap: 16px; }
+  a.day { display: block; width: 240px; border: 1px solid #ccc; border-radius: 6px; background: #fff;
+          color: inherit; text-decoration: none; overflow: hidden;
+          transition: border-color .1s, box-shadow .1s, transform .1s; }
+  a.day:hover, a.day:focus-visible { border-color: #1b98e0; box-shadow: 0 2px 8px #0002;
+                                     transform: translateY(-2px); outline: none; }
+  a.day img { display: block; width: 240px; height: 240px; object-fit: cover;
+              border-bottom: 1px solid #ddd; }
+  a.day .t { padding: 8px 10px; }
+  a.day .n { font: 12px ui-monospace, monospace; color: #888; }
+  a.day .h { font-weight: bold; margin-top: 2px; }
+</style></head><body>
+<h1>Advent of Code 2026 · Prolog visualizers</h1>
+<p class="k">Scryer Prolog running in the browser (WASM)</p>
+<div id="days">
+  <a class="day" href="/2026/3_wasm.html">
+    <img src="thumbs/3.png" alt="Day 3: four corners closing in on a tilted square of trees">
+    <div class="t"><div class="n">Day 3</div><div class="h">Finding squares</div></div>
+  </a>
+  <a class="day" href="/2026/6_wasm.html">
+    <img src="thumbs/6.png" alt="Day 6: a walk along the top edge, then down the middle of the grid">
+    <div class="t"><div class="n">Day 6</div><div class="h">The Middle of a grid</div></div>
+  </a>
+</div>
+</body></html>
