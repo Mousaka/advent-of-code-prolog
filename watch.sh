@@ -6,14 +6,17 @@
 #   ./watch.sh 2026/3.pl b               # runs solve(b, S), prints S
 #   ./watch.sh 2026/3.pl solveB          # runs solveB(S), prints S (older days)
 #   ./watch.sh 2026/3.pl 'solve(b, S), write(S), nl'   # arbitrary goal
+#   ./watch.sh 2026/3.pl -l              # only load the file (runs :- initialization goals)
 set -u
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-FILE="${1:?usage: watch.sh <year/dayN.pl> [a|b|pred|goal]}"
+FILE="${1:?usage: watch.sh <year/dayN.pl> [a|b|pred|goal|-l]}"
 ARG="${2:-a}"
 
 # a/b -> solve(Part, S). Bare predicate name -> P(S). Anything else as-is.
-if [[ "$ARG" =~ ^[ab]$ ]]; then
+if [[ "$ARG" == "-l" || "$ARG" == "--load" ]]; then
+  GOAL="true"
+elif [[ "$ARG" =~ ^[ab]$ ]]; then
   GOAL="solve($ARG, S), write(S), nl"
 elif [[ "$ARG" =~ ^[a-z][A-Za-z0-9_]*$ ]]; then
   GOAL="$ARG(S), write(S), nl"
